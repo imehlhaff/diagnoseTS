@@ -1,0 +1,14 @@
+Package: diagnoseTS
+Title: Diagnose and Benchmark Time Series Characteristics
+Version: 0.0.1
+Authors@R: person("Isaac", "Mehlhaff", email = "isaac.mehlhaff@gmail.com", role = c("aut", "cre", "cph"), comment = c(ORCID = "0000-0001-5776-005X"))
+Description: Calculates features of repeated cross-sectional binary outcomes that can affect the performance of dynamic measurement models. The package also supplies benchmark public opinion datasets for model evaluation. Mehlhaff (2026) <https://imehlhaff.net/assets/pdf/MRP.pdf>.
+License: CC0
+Encoding: UTF-8
+LazyData: true
+Depends: R (>= 4.1.0)
+Imports: dplyr, haven, ipumsr, jsonlite, purrr, readr, rlang, stats, tibble, tidyr
+URL: https://github.com/imehlhaff/diagnoseTS/
+BugReports: https://github.com/imehlhaff/diagnoseTS/issues
+Roxygen: list(markdown = TRUE)
+RoxygenNote: 8.0.0

@@ -1,0 +1,6 @@
+^diagnoseTS\.Rproj$
+^\.Rproj\.user$
+^diagnoseTS_.*\.tar\.gz$
+^diagnoseTS\.Rcheck$
+^tests$
+^LICENSE\.md$

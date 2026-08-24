@@ -1,0 +1,5 @@
+.Rproj.user
+.DS_Store
+.Rhistory
+diagnoseTS_*.tar.gz
+diagnoseTS.Rcheck/

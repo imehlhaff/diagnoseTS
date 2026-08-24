@@ -1,0 +1,162 @@
+# diagnoseTS: Diagnose and Benchmark Time Series Characteristics
+
+Calculates features of repeated cross-sectional binary outcomes that can affect the performance of dynamic measurement models. The package also supplies benchmark public opinion datasets for model evaluation.
+
+## Installation
+
+Once the package is released on CRAN, install the stable version with:
+
+```r
+install.packages("diagnoseTS")
+library(diagnoseTS)
+```
+
+To install the development version from GitHub, first install `devtools` if necessary:
+
+```r
+install.packages("devtools")
+```
+
+Then, run the following code:
+
+```r
+devtools::install_github("imehlhaff/diagnoseTS")
+```
+
+## Citation
+
+To cite `diagnoseTS` in publications and working papers, please use:
+
+Mehlhaff, Isaac D. "Leveraging Time Series Information to Improve Small-Area Estimation," Working Paper (August 2026) [https://imehlhaff.net/assets/pdf/MRP.pdf](https://imehlhaff.net/assets/pdf/MRP.pdf).
+
+For BibTeX users:
+
+```
+@unpublished{Mehlhaff2026,
+  type = {Working {{Paper}}},
+  title = {{{Leveraging Time Series Information}} to {{Improve Small-Area Estimation}}},
+  author = {Mehlhaff, Isaac D.},
+  year = {2026},
+  month = aug,
+  url = {https://imehlhaff.net/assets/pdf/MRP.pdf}
+}
+```
+
+## Usage
+
+### Obtaining IPUMS Data
+
+Using the benchmark datasets for any type of model conducting poststratification requires the Census-based poststratification frame. Due to licensing restrictions, IPUMS USA data cannot be redistributed, so users must either supply their own IPUMS extract or an IPUMS API key that will allow the package to download the appropriate extract on the fly.
+
+To construct the poststratification frame without a downloaded IPUMS extract: register for [IPUMS USA](https://usa.ipums.org/usa/), sign in, create an API key from the account page, and save it in the `IPUMS_API_KEY` environment variable. The `ipumsr` helper below writes the key to `.Renviron`:
+
+```r
+ipumsr::set_ipums_api_key("your-api-key", save = TRUE)
+```
+
+Then, restart R. With the key configured, you can omit `ipums` entirely:
+
+```r
+ces <- getCES()
+simulation <- getSim("temporal_persistence")
+```
+
+On the first call, the package defines the extract and downloads it from IPUMS (note this can take at least several minutes), builds the poststratification frame, merges in presidential voting data, and caches both the source extract and aggregated frame. Subsequent calls reuse those cached files. `getCES()` requests all four reference samples. `getSim()` requests only the 2012–2016 ACS five-year sample, unless the larger CES extract is already cached and can be reused.
+
+To create and download the extract manually:
+
+1. Register for an [IPUMS USA](https://usa.ipums.org/usa/) account, sign in, and select **Get Data** and then **Select Data**.
+2. Open **Select Samples**, clear the default selections, and select precisely these four U.S. samples: **2006 ACS**, **2007–2011 ACS 5-year**, **2012–2016 ACS 5-year**, and **2017–2021 ACS 5-year**. Do not select the corresponding PRCS samples or the 2011, 2016, or 2021 one-year ACS samples. This one extract is sufficient for both CES and simulated benchmarks.
+3. Add `YEAR`, `MULTYEAR`, `STATEICP`, `PERWT`, `SEX`, `AGE`, `RACE`, `HISPAN`, and `EDUCD` to the data cart. `YEAR` and `PERWT` may already be included automatically; verify that all nine variables appear before submitting the extract.
+4. Keep the default rectangular person-level data structure. Do not select any other modifications.
+5. Submit the extract and wait for the completion email. Then, download the data as compressed Stata (`.dta.gz`, recommended), CSV (`.csv.gz`), SPSS (`.sav.gz`), or SAS (`.sas7bdat.gz`).
+6. Pass the downloaded data-file path through the `ipums` argument of `getCES()`, `getSim()`, or `buildPoststrat()`. If you instead choose the fixed-width `.dat.gz` format, also download the DDI codebook from the extract page and leave the `.dat.gz` and `.xml` files together with their original common file stem.
+
+### Diagnosing Time Series Characteristics
+
+The main function accepts one binary outcome time series. Column names are supplied as character strings so calls can be constructed programmatically.
+
+```r
+library(diagnoseTS)
+
+diagnostics <- diagnoseTS(survey, outcome = "issue", time = "year", unit = "state",
+                          groups = c("sex_race", "age", "education"),
+                          predictors = "pres_vote", weight = "survey_weight")
+```
+
+The named elements of `diagnostics` use the following shorthand notation to identify parameter values:
+
+1. state temporal variation (`nu_state`), the stationary standard deviation of residual unit effects over time;
+2. temporal persistence (`rho`), the extent to which residual unit differences carry forward between adjacent periods;
+3. shock prevalence (`p`), where higher values indicate frequent incremental changes and lower values indicate rarer, more abrupt changes;
+4. national variance share (`lambda`), the proportion of temporal variance attributable to changes in the period intercept;
+5. average outcome prevalence (`pi_bar`), the weighted proportion of observations for which the outcome equals one;
+6. stable unit heterogeneity (`sigma_state`), the standard deviation across units in their mean residual effects;
+7. unit volatility heterogeneity (`cv_h`), the coefficient of variation across units in their temporal innovation scales;
+8. time-series length (`T`), the number of observed periods; and
+9. period-specific sample sizes (`sample_sizes`), the number of complete observations used in each period's auxiliary regression.
+
+The output also reports the first and last observed periods, the number of geographic units, and two additional temporal scales. `nu_beta` is the stationary standard deviation of the period intercept, while `nu_group` is the stationary standard deviation of the demographic-group effects.
+
+## Retrieving Benchmark Data
+
+Due to their size, both CES and simulated time series benchmarks are stored in Harvard Dataverse. The repository address and publication version are configured internally and require no user input.
+
+`getCES()` downloads the cleaned CES benchmark data, then constructs its poststratification frame locally:
+
+```r
+ces <- getCES(ipums = "~/ipums/usa_00001.dta.gz")
+
+survey <- ces$data
+poststrat <- ces$poststrat
+```
+
+CES outcome columns use the common-variable names in the CES cumulative file except for `abortion` and `lgbt`, which are harmonized time series constructed from multiple survey items. The returned respondent data are the exact input used before outcome-specific aggregation to grouped-binomial counts and contain the state-year presidential-vote predictor.
+
+By default, demographic cells are defined by `sex_race`, `age`, and `educ`. Users may instead select any combination of: `sex`, `race`, `sex_race`, `age`, and `educ`. An empty vector, `demographics = character()`, produces state-only cells. For example:
+
+```r
+ces <- getCES(ipums = "~/ipums/usa_00001.dta.gz", demographics = c("sex", "age"))
+```
+
+The poststratification frame contains the Census-derived state-year-demographic cells, presidential vote share, and within-state population weights. `buildPoststrat()` can also construct either frame directly when the Dataverse inputs are not needed:
+
+```r
+ces_poststrat <- buildPoststrat("~/ipums/usa_00001.dta.gz", benchmark = "ces")
+
+sim_poststrat <- buildPoststrat("~/ipums/usa_00001.dta.gz", benchmark = "simulation")
+```
+
+When poststratification is not needed, set `poststrat = FALSE`. The benchmark survey data are still downloaded and include the presidential-vote predictor, but the function neither requests IPUMS data nor constructs a population frame:
+
+```r
+ces <- getCES(poststrat = FALSE)
+simulation <- getSim("temporal_persistence", poststrat = FALSE)
+```
+
+`getSim()` accepts a descriptive analysis name. IPUMS extracts are handled the same as in `getCES()`:
+
+```r
+persistence <- getSim("temporal_persistence", ipums = "~/ipums/usa_00001.dta.gz")
+
+persistence$design
+condition <- persistence$data[[1]]
+survey <- condition$survey
+poststrat <- persistence$poststrat
+```
+
+The accepted analysis names are:
+
+- `temporal_persistence`
+- `national_variance_share`
+- `state_volatility`
+- `abruptness`
+- `outcome_prevalence`
+- `state_heterogeneity`
+- `volatility_heterogeneity`
+- `time_series_length`
+- `sample_size`
+
+`getSim()` loads all simulation conditions for the selected analysis, constructs the poststratification frame, and returns immediately usable grouped-binomial surveys. For `time_series_length`, it constructs separate surveys containing periods 1 through each endpoint. For `sample_size`, it constructs separate surveys with each target-period sample size and full samples in all later periods. The five expanded time-series-length surveys occupy about 262 MB, the five expanded sample-size surveys occupy about 418 MB, and the five-condition analyses occupy about 437 MB after construction. Temporary transformations and parallel model workers require additional memory.
+
+Downloaded files remain in the user's private cache at `tools::R_user_dir("diagnoseTS", "data")`, or whatever local path is specified using the `cache_dir` argument to `buildPoststrat()`, `getCES()`, or `getSim()`. Set `refresh = TRUE` to overwrite cached files by redownloading and reconstructing the frame(s). Users are responsible for complying with the [IPUMS terms of use](https://www.ipums.org/about/terms).
