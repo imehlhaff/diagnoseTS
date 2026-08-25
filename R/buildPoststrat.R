@@ -33,11 +33,11 @@
 #' @param refresh Logical. Reconstruct the frame even when a matching cached
 #'   frame is available.
 #'
-#' @return For `"ces"`, a tibble with state, year, demographic-cell population
+#' @return For `"ces"`, a tibble with `state`, `year`, demographic-cell population
 #'   count, presidential vote share, and within-state-year weight. For
-#'   `"simulation"`, a tibble with a stable cell identifier, state and
-#'   demographic categories, standardized presidential vote share, population
-#'   count, within-state weight, and national weight.
+#'   `"simulation"`, a tibble with a stable `cell_id`, `state`, demographic
+#'   categories, standardized presidential vote share, population count,
+#'   within-state weight, and national weight.
 #'
 #' @examples
 #' \dontrun{

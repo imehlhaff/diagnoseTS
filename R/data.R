@@ -6,15 +6,15 @@
 #'
 #' @format A tibble with 20,910 rows and 7 variables:
 #' \describe{
-#'   \item{issue}{variable identifier. Harmonized abortion-access and same-sex
-#' marriage series named \code{abortion} and \code{lgbt}. All others follow CES
-#' naming conventions}
-#'   \item{issue_label}{issue description}
-#'   \item{state}{state abbreviation}
-#'   \item{year}{survey year}
-#'   \item{estimate}{disaggregated issue-state-year benchmark estimate}
-#'   \item{n_resp}{number of issue-state-year respondents}
-#'   \item{weighted}{binary, indicates estimate uses CES weights}
+#'   \item{issue}{Variable identifier. Harmonized abortion-access and same-sex
+#' marriage series are named `abortion` and `lgbt`. All others follow CES
+#' naming conventions.}
+#'   \item{issue_label}{Issue description.}
+#'   \item{state}{State abbreviation.}
+#'   \item{year}{Survey year.}
+#'   \item{estimate}{Disaggregated issue-state-year benchmark estimate.}
+#'   \item{n_resp}{Number of issue-state-year respondents.}
+#'   \item{weighted}{Binary indicator equal to \eqn{1} when `estimate` uses CES weights and \eqn{0} otherwise.}
 #' }
 #' @source Dagonel, Angelo, 2023, "Cumulative CES Policy Preferences",
 #' doi:10.7910/DVN/OSXDQO, Harvard Dataverse, V3.
@@ -29,8 +29,8 @@
 #'
 #' @format A tibble with 255 rows and 3 variables:
 #' \describe{
-#'   \item{state}{state abbreviation}
-#'   \item{year}{presidential election year}
-#'   \item{republican_share}{Republican share of two-party presidential vote}
+#'   \item{state}{State abbreviation.}
+#'   \item{year}{Presidential election year.}
+#'   \item{republican_share}{Republican share of two-party presidential vote.}
 #' }
 "pres_vote"

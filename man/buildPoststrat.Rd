@@ -37,11 +37,11 @@ Alternatively, set the environment variable \code{IPUMS_API_KEY}.}
 frame is available.}
 }
 \value{
-For \code{"ces"}, a tibble with state, year, demographic-cell population
+For \code{"ces"}, a tibble with \code{state}, \code{year}, demographic-cell population
 count, presidential vote share, and within-state-year weight. For
-\code{"simulation"}, a tibble with a stable cell identifier, state and
-demographic categories, standardized presidential vote share, population
-count, within-state weight, and national weight.
+\code{"simulation"}, a tibble with a stable \code{cell_id}, \code{state}, demographic
+categories, standardized presidential vote share, population count,
+within-state weight, and national weight.
 }
 \description{
 Converts an IPUMS USA extract into the demographic-population frame used by

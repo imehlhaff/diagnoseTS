@@ -98,6 +98,46 @@ The named elements of `diagnostics` use the following shorthand notation to iden
 
 The output also reports the first and last observed periods, the number of geographic units, and two additional temporal scales. `nu_beta` is the stationary standard deviation of the period intercept, while `nu_group` is the stationary standard deviation of the demographic-group effects.
 
+### Generating New Benchmark Series
+
+The simulated benchmark datasets retrieved by `getSim()` provide the benefit of comparability across proposed models and continuity in research agendas. But researchers may wish to generate custom benchmarks that adhere to certain features. `simulateTS()` generates repeated-cross-sectional binary time series using the same data-generating process as the simulated benchmarks. Its main arguments correspond directly to the features returned by `diagnoseTS()`: `nu_state`, `rho`, `p`, `lambda`, `pi_bar`, `sigma_state`, `cv_h`, `T`, and `sample_sizes`. Defaults use simple midpoint values rather than the paper's empirical calibration.
+
+When no population is supplied, `simulateTS()` uses the 2012--2016 ACS five-year sample, which is identical to the population used in the benchmarks retrieved by `getSim()`:
+
+```r
+simulation <- simulateTS(ipums = "~/ipums/usa_00001.dta.gz")
+
+survey <- simulation$data[[1]]$survey
+truth <- simulation$data[[1]]$pop_truth
+poststrat <- simulation$poststrat
+```
+
+Use `samp_id` to select one draw, or change `replicates` when fewer or more repeated samples are needed.
+
+```r
+first_sample <- dplyr::filter(survey, samp_id == 1)
+```
+
+Users may instead specify their own population containing arbitrary geographic identifiers and demographic variables. A numeric unit-level predictor may also be supplied; when it is omitted, `simulateTS()` tries to use the presidential-vote predictor for geographic units identified by U.S. state abbreviations, or otherwise assigns a value of zero.
+
+```r
+population <- tidyr::crossing(region = c("a", "b", "c"),
+                              sex = c("female", "male")) |>
+  dplyr::mutate(population = c(600, 550, 400, 450, 300, 200),
+                predictor = rep(c(-1, 0, 1), each = 2))
+
+simulation <- simulateTS(rho = 0.7, p = 0.4, pi_bar = 0.35,
+                         T = 5, sample_sizes = c(500, 750, 1000, 1250, 1500),
+                         replicates = 10, population = population,
+                         demographics = "sex", unit = "region",
+                         population_count = "population",
+                         predictor = "predictor")
+```
+
+`lambda` and `nu_state` are the only two parameters that cannot vary independently, as they jointly determine the variance of the over-time innovations. When the user specifies only `lambda`, `simulateTS()` holds total temporal variance constant and reallocates it between the two components. When the user specifies `nu_state`, it derives the national temporal scale needed to obtain the requested `lambda`. Consequently, `lambda = 1` requires `nu_state = 0`.
+
+Note that these parameters define the population data-generating process. Except for exact design elements like sample size or time series length, diagnostics calculated from any finite sample will vary around the specified values because temporal changes and binary outcomes retain a stochastic element. The standard Census demographic categories receive rounded CES-calibrated stable effects. Unrecognized categories in a manually specified population receive stable effects of zero but retain the default level of dynamic demographic variation.
+
 ## Retrieving Benchmark Data
 
 Due to their size, both CES and simulated time series benchmarks are stored in Harvard Dataverse. The repository address and publication version are configured internally and require no user input.

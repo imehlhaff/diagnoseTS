@@ -16,7 +16,7 @@
 #' temporal variance attributable to changes in the period
 #' intercept;
 #' 5. average outcome prevalence (`pi_bar`), the weighted proportion
-#' of observations for which the outcome equals one;
+#' of observations for which the outcome equals \eqn{1};
 #' 6. stable unit heterogeneity (`sigma_state`), the standard
 #' deviation across units in their mean residual effects;
 #' 7. unit volatility heterogeneity (`cv_h`), the coefficient of
@@ -25,7 +25,7 @@
 #' 9. period-specific sample sizes (`sample_sizes`), the number of
 #' complete observations used in each period's auxiliary regression.
 #'
-#' @param data A data frame containing individual binary responses.
+#' @param data Data frame containing individual binary responses.
 #' @param outcome Character string naming the binary outcome column.
 #' @param time Character string naming the time-period column.
 #' @param unit Character string naming the geographic unit column.

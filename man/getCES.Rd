@@ -26,7 +26,7 @@ When omitted, the exact extract is requested through the IPUMS API.}
 demographics. See \code{\link[=buildPoststrat]{buildPoststrat()}}.}
 
 \item{ipums_api_key}{Optional IPUMS API key used when \code{poststrat = TRUE} and
-\code{ipums} is omitted. Alternatively, set \code{IPUMS_API_KEY}.}
+\code{ipums} is omitted. Alternatively, set environment variable \code{IPUMS_API_KEY}.}
 
 \item{cache_dir}{Directory used to retain downloaded files. Defaults to the
 directory returned by \code{\link[tools:R_user_dir]{tools::R_user_dir()}}.}

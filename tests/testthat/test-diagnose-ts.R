@@ -29,3 +29,94 @@ test_that("diagnoseTS requires one outcome with enough periods", {
                           unit = "state"),
                "exactly one outcome")
 })
+
+test_that("simulateTS returns analysis-ready exact-size samples", {
+  population <- tidyr::crossing(region = c("a", "b", "c"),
+                                group = c("one", "two")) |>
+    dplyr::mutate(N = c(600, 550, 400, 450, 300, 200),
+                  x = rep(c(-1, 0, 1), each = 2))
+
+  result <- simulateTS(sample_sizes = c(80, 100, 120), replicates = 2,
+                       sigma_state = 0.2, cv_h = 0.3,
+                       population = population, demographics = "group",
+                       unit = "region", population_count = "N",
+                       predictor = "x")
+  point <- result$data[[1]]
+  sizes <- dplyr::group_by(point$survey, .data$samp_id, .data$year) |>
+    dplyr::summarise(n = sum(.data$Y_total), .groups = "drop")
+  state_weights <- dplyr::group_by(result$poststrat, .data$state) |>
+    dplyr::summarise(weight = sum(.data$national_weight), .groups = "drop")
+  truth <- dplyr::left_join(point$pop_truth, state_weights, by = "state")
+  stable_state <- dplyr::filter(point$latent_par,
+                                .data$parameter == "state",
+                                .data$component == "stable")
+  state_scale <- dplyr::filter(point$latent_par,
+                               .data$parameter == "state_volatility")
+
+  expect_equal(names(result),
+               c("simulation", "parameter", "design", "data", "poststrat"))
+  expect_equal(result$simulation, "custom")
+  expect_equal(result$design$generated_T, 3)
+  expect_equal(sizes$n, rep(c(80, 100, 120), 2))
+  expect_equal(nrow(point$pop_truth), 9)
+  expect_true(all(c("Y", "Y_failure", "Y_total", "pres") %in%
+                    names(point$survey)))
+  expect_true(all(point$survey$Y + point$survey$Y_failure ==
+                    point$survey$Y_total))
+  expect_equal(sum(truth$truth*truth$weight)/result$design$generated_T,
+               result$design$pi_bar)
+  expect_equal(stats::sd(stable_state$value), result$design$sigma_state)
+  expect_equal(sqrt(mean((state_scale$value - mean(state_scale$value))^2))/
+                 mean(state_scale$value), result$design$cv_h)
+})
+
+test_that("simulateTS respects the national variance decomposition", {
+  population <- tibble::tibble(state = c("a", "b"), N_sc = c(60, 40))
+  national <- simulateTS(lambda = 1, T = 3, sample_sizes = 20,
+                         replicates = 1, population = population,
+                         demographics = character())
+  state <- simulateTS(nu_state = 0.1, T = 3, sample_sizes = 20,
+                      replicates = 1, population = population,
+                      demographics = character())
+
+  expect_equal(national$design$nu_state, 0)
+  expect_gt(national$design$nu_beta, 0)
+  expect_equal(state$design$nu_beta^2/
+                 (state$design$nu_beta^2 + state$design$nu_state^2),
+               state$design$lambda)
+  expect_error(simulateTS(nu_state = 0.1, lambda = 1),
+               "requires nu_state = 0")
+})
+
+test_that("simulateTS validates manual populations and design settings", {
+  population <- tibble::tibble(state = c("a", "b"), N_sc = c(60, 40))
+
+  two_periods <- simulateTS(T = 2, sample_sizes = 20, replicates = 1,
+                            population = population,
+                            demographics = character())
+
+  expect_equal(two_periods$design$generated_T, 2)
+  expect_error(simulateTS(T = 1, population = population,
+                          demographics = character()), "at least 2")
+  expect_error(simulateTS(T = 3, sample_sizes = c(20, 30),
+                          population = population,
+                          demographics = character()), "exactly T")
+  expect_error(simulateTS(T = 3, population = population,
+                          demographics = "group"), "missing required columns")
+})
+
+test_that("simulateTS selects the default geographic predictor", {
+  states <- tibble::tibble(state = c("AL", "AK"), N_sc = c(60, 40),
+                           pres = c(99, 99))
+  regions <- tibble::tibble(state = c("a", "b"), N_sc = c(60, 40),
+                            pres = c(99, 99))
+
+  state_sim <- simulateTS(T = 2, sample_sizes = 20, replicates = 1,
+                          population = states, demographics = character())
+  region_sim <- simulateTS(T = 2, sample_sizes = 20, replicates = 1,
+                           population = regions, demographics = character())
+
+  expect_equal(state_sim$poststrat$pres,
+               dplyr::filter(.sim.pres(), .data$state %in% c("AL", "AK"))$pres)
+  expect_equal(region_sim$poststrat$pres, c(0, 0))
+})

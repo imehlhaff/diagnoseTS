@@ -7,15 +7,15 @@
 \format{
 A tibble with 20,910 rows and 7 variables:
 \describe{
-\item{issue}{variable identifier. Harmonized abortion-access and same-sex
-marriage series named \code{abortion} and \code{lgbt}. All others follow CES
-naming conventions}
-\item{issue_label}{issue description}
-\item{state}{state abbreviation}
-\item{year}{survey year}
-\item{estimate}{disaggregated issue-state-year benchmark estimate}
-\item{n_resp}{number of issue-state-year respondents}
-\item{weighted}{binary, indicates estimate uses CES weights}
+\item{issue}{Variable identifier. Harmonized abortion-access and same-sex
+marriage series are named \code{abortion} and \code{lgbt}. All others follow CES
+naming conventions.}
+\item{issue_label}{Issue description.}
+\item{state}{State abbreviation.}
+\item{year}{Survey year.}
+\item{estimate}{Disaggregated issue-state-year benchmark estimate.}
+\item{n_resp}{Number of issue-state-year respondents.}
+\item{weighted}{Binary indicator equal to \eqn{1} when \code{estimate} uses CES weights and \eqn{0} otherwise.}
 }
 }
 \source{

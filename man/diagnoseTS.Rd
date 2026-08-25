@@ -61,7 +61,7 @@ changes;
 temporal variance attributable to changes in the period
 intercept;
 \item average outcome prevalence (\code{pi_bar}), the weighted proportion
-of observations for which the outcome equals one;
+of observations for which the outcome equals \eqn{1};
 \item stable unit heterogeneity (\code{sigma_state}), the standard
 deviation across units in their mean residual effects;
 \item unit volatility heterogeneity (\code{cv_h}), the coefficient of

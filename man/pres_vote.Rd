@@ -7,9 +7,9 @@
 \format{
 A tibble with 255 rows and 3 variables:
 \describe{
-\item{state}{state abbreviation}
-\item{year}{presidential election year}
-\item{republican_share}{Republican share of two-party presidential vote}
+\item{state}{State abbreviation.}
+\item{year}{Presidential election year.}
+\item{republican_share}{Republican share of two-party presidential vote.}
 }
 }
 \usage{

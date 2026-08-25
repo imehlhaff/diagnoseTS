@@ -409,6 +409,460 @@
        design = design)
 }
 
+#validate the nine public simulation features and the additional replication settings
+
+.check.sim.parameters <- function(nu_state, rho, p, lambda, pi_bar,
+                                  sigma_state, cv_h, T, sample_sizes,
+                                  replicates, seed) {
+  scalar <- list(nu_state = nu_state, rho = rho, p = p, lambda = lambda,
+                 pi_bar = pi_bar, sigma_state = sigma_state, cv_h = cv_h,
+                 T = T, replicates = replicates, seed = seed)
+
+  invalid <- vapply(scalar, function(x) {
+    !is.numeric(x) || length(x) != 1 || !is.finite(x)
+  }, logical(1))
+
+  if (any(invalid)) {
+    stop("Simulation parameters must be finite scalars. Invalid parameters: ",
+         paste(names(scalar)[invalid], collapse = ", "), ".", call. = FALSE)
+  }
+
+  if (nu_state < 0 || sigma_state < 0 || cv_h < 0) {
+    stop("nu_state, sigma_state, and cv_h must be nonnegative.",
+         call. = FALSE)
+  }
+
+  if (rho <= -1 || rho >= 1) {
+    stop("rho must be between -1 and 1.", call. = FALSE)
+  }
+
+  if (p <= 0 || p > 1) {
+    stop("p must be between 0 and 1.", call. = FALSE)
+  }
+
+  if (lambda < 0 || lambda > 1) {
+    stop("lambda must be between 0 and 1.", call. = FALSE)
+  }
+
+  if (pi_bar <= 0 || pi_bar >= 1) {
+    stop("pi_bar must be strictly between 0 and 1.", call. = FALSE)
+  }
+
+  if (T < 2 || T != as.integer(T)) {
+    stop("T must be an integer of at least 2.", call. = FALSE)
+  }
+
+  if (!is.numeric(sample_sizes) || length(sample_sizes) == 0 ||
+      any(!is.finite(sample_sizes)) || any(sample_sizes <= 0) ||
+      any(sample_sizes != as.integer(sample_sizes))) {
+    stop("sample_sizes must contain positive integers.", call. = FALSE)
+  }
+
+  if (replicates < 1 || replicates != as.integer(replicates)) {
+    stop("replicates must be a positive integer.", call. = FALSE)
+  }
+
+  if (seed != as.integer(seed)) {
+    stop("seed must be an integer.", call. = FALSE)
+  }
+}
+
+#recover national and state temporal scales while respecting their variance-share identity
+
+.sim.temporal.scale <- function(nu_state, lambda, nu_state_set, lambda_set) {
+  base_state <- 0.2
+  base_beta <- 0.2
+  base_total <- sqrt(base_state^2 + base_beta^2)
+
+  if (lambda_set && !nu_state_set) {
+    return(list(nu_state = base_total*sqrt(1 - lambda),
+                nu_beta = base_total*sqrt(lambda)))
+  }
+
+  if (lambda == 1) {
+    if (nu_state > sqrt(.Machine$double.eps)) {
+      stop("lambda = 1 requires nu_state = 0 because all temporal variance is national.",
+           call. = FALSE)
+    }
+    return(list(nu_state = 0, nu_beta = base_total))
+  }
+
+  if (nu_state == 0 && lambda > 0) {
+    stop("nu_state = 0 is compatible only with lambda = 0 or lambda = 1. Supply a (strictly) positive nu_state or change lambda.",
+         call. = FALSE)
+  }
+
+  list(nu_state = nu_state,
+       nu_beta = if (lambda == 0) 0 else
+         nu_state*sqrt(lambda/(1 - lambda)))
+}
+
+#standardize either a Census-derived or manually supplied population into simulation cells
+
+.sim.population <- function(population, demographics, unit, population_count,
+                            predictor, ipums, ipums_api_key, cache_dir, refresh) {
+  if (!is.character(demographics) || anyNA(demographics) ||
+      anyDuplicated(demographics)) {
+    stop("demographics must be a character vector of unique column names.",
+         call. = FALSE)
+  }
+
+  if (is.null(population)) {
+    return(buildPoststrat(ipums, benchmark = "simulation",
+                          demographics = demographics,
+                          cache_dir = cache_dir,
+                          ipums_api_key = ipums_api_key,
+                          refresh = refresh))
+  }
+
+  if (!is.data.frame(population)) {
+    stop("population must be a data frame or NULL.", call. = FALSE)
+  }
+
+  string_args <- list(unit = unit, population_count = population_count)
+
+  if (!is.null(predictor)) {
+    string_args$predictor <- predictor
+  }
+
+  invalid <- vapply(string_args, function(x) {
+    !is.character(x) || length(x) != 1 || is.na(x) || x == ""
+  }, logical(1))
+
+  if (any(invalid)) {
+    stop("unit, population_count, and any supplied predictor must each name one column.",
+         call. = FALSE)
+  }
+
+  required <- c(unit, population_count, demographics)
+  missing <- setdiff(required, names(population))
+
+  if (length(missing) > 0) {
+    stop("population is missing required columns: ",
+         paste(missing, collapse = ", "), ".", call. = FALSE)
+  }
+
+  if (!is.null(predictor) && !predictor %in% names(population)) {
+    stop("Predictor column ", predictor, " is absent from population. Correct its name or set predictor = NULL to use presidential vote for U.S. states and zero otherwise.",
+         call. = FALSE)
+  }
+
+  predictor_column <- if (!is.null(predictor)) predictor else character()
+  out <- dplyr::select(tibble::as_tibble(population),
+                       dplyr::all_of(unique(c(required, predictor_column))))
+
+  names(out)[match(unit, names(out))] <- "state"
+  names(out)[match(population_count, names(out))] <- "N_sc"
+
+  if (!is.null(predictor)) {
+    names(out)[match(predictor, names(out))] <- "pres"
+  } else {
+    out <- dplyr::mutate(out, state = as.character(.data$state)) |>
+      dplyr::left_join(.sim.pres(), by = "state") |>
+      dplyr::mutate(pres = tidyr::replace_na(.data$pres, 0))
+  }
+
+  if (anyDuplicated(c("state", "N_sc", "pres", demographics))) {
+    stop("unit, population_count, predictor, and demographics must identify different columns.",
+         call. = FALSE)
+  }
+
+  out <- dplyr::mutate(out,
+                       state = as.character(.data$state),
+                       N_sc = as.numeric(.data$N_sc),
+                       pres = as.numeric(.data$pres),
+                       dplyr::across(dplyr::all_of(demographics), as.character))
+
+  if (nrow(out) == 0 || anyNA(out[c("state", "N_sc", "pres", demographics)]) ||
+      any(!is.finite(out$N_sc)) || any(out$N_sc <= 0) ||
+      any(!is.finite(out$pres))) {
+    stop("population must contain complete geographic units and demographic cells, positive finite population counts, and finite predictor values.",
+         call. = FALSE)
+  }
+
+  if (dplyr::n_distinct(out$state) < 2) {
+    stop("population must contain at least two geographic units.",
+         call. = FALSE)
+  }
+
+  predictor_check <- dplyr::group_by(out, .data$state) |>
+    dplyr::summarise(values = dplyr::n_distinct(.data$pres), .groups = "drop")
+
+  if (any(predictor_check$values != 1)) {
+    stop("Unit-level predictor must have exactly one value within every geographic unit.",
+         call. = FALSE)
+  }
+
+  out |>
+    dplyr::group_by(.data$state,
+                    dplyr::across(dplyr::all_of(demographics))) |>
+    dplyr::summarise(pres = dplyr::first(.data$pres),
+                     N_sc = sum(.data$N_sc), .groups = "drop") |>
+    dplyr::arrange(.data$state,
+                   dplyr::across(dplyr::all_of(demographics))) |>
+    dplyr::group_by(.data$state) |>
+    dplyr::mutate(within_state_weight = .data$N_sc/sum(.data$N_sc)) |>
+    dplyr::ungroup() |>
+    dplyr::mutate(national_weight = .data$N_sc/sum(.data$N_sc),
+                  cell_id = dplyr::row_number()) |>
+    dplyr::select(dplyr::all_of(c("cell_id", "state", demographics, "pres",
+                                  "N_sc", "within_state_weight",
+                                  "national_weight")))
+}
+
+#return rounded CES-calibrated stable effects for the standard Census categories
+
+.sim.dem.effects <- function(poststrat, demographics) {
+  benchmark <- tibble::tribble(
+    ~parameter, ~level, ~stable_effect,
+    "age", "18-29", -0.095,
+    "age", "30-49", -0.007,
+    "age", "50-64", 0.058,
+    "age", "65+", 0.043,
+    "educ", "College grad", 0.012,
+    "educ", "HS or less", -0.053,
+    "educ", "Post-grad", -0.005,
+    "educ", "Some college", 0.064,
+    "sex_race", "female_asian", -0.010,
+    "sex_race", "female_black", -0.174,
+    "sex_race", "female_hispanic", -0.096,
+    "sex_race", "female_native", -0.045,
+    "sex_race", "female_other", -0.062,
+    "sex_race", "female_white", -0.017,
+    "sex_race", "male_asian", 0.065,
+    "sex_race", "male_black", 0.079,
+    "sex_race", "male_hispanic", 0.056,
+    "sex_race", "male_native", 0.292,
+    "sex_race", "male_other", -0.015,
+    "sex_race", "male_white", 0.044
+  )
+
+  if (length(demographics) == 0) {
+    return(tibble::tibble(parameter = character(), level = character(),
+                          stable_effect = numeric()))
+  }
+
+  levels <- dplyr::bind_rows(lapply(demographics, function(group) {
+    tibble::tibble(parameter = group,
+                   level = unique(poststrat[[group]]))
+  }))
+
+  weights <- dplyr::bind_rows(lapply(demographics, function(group) {
+    dplyr::group_by(poststrat, level = .data[[group]]) |>
+      dplyr::summarise(weight = sum(.data$national_weight), .groups = "drop") |>
+      dplyr::mutate(parameter = group)
+  }))
+
+  dplyr::left_join(levels, benchmark, by = c("parameter", "level")) |>
+    dplyr::mutate(stable_effect = tidyr::replace_na(.data$stable_effect, 0)) |>
+    dplyr::left_join(weights, by = c("parameter", "level")) |>
+    dplyr::group_by(.data$parameter) |>
+    dplyr::mutate(stable_effect = .data$stable_effect -
+                    stats::weighted.mean(.data$stable_effect, .data$weight)) |>
+    dplyr::ungroup() |>
+    dplyr::select(-"weight")
+}
+
+#simulate a stationary AR(1) path for one or more levels
+
+.sim.ar1 <- function(levels, T, mean, sd, rho, parameter, p = 1) {
+  n_levels <- length(levels)
+  innov_sd <- sd*sqrt(1 - rho^2)
+  values <- matrix(NA_real_, nrow = n_levels, ncol = T)
+  values[, 1] <- stats::rnorm(n_levels, mean, sd)
+
+  if (T > 1) {
+    for (period in 2:T) {
+      innovations <- stats::rnorm(n_levels, 0, innov_sd)*
+        stats::rbinom(n_levels, 1, p)/sqrt(p)
+      values[, period] <- mean + rho*(values[, period - 1] - mean) +
+        innovations
+    }
+  }
+
+  data.frame(level = rep(as.character(levels), T),
+             year = rep(seq_len(T), each = n_levels),
+             parameter = parameter,
+             value = as.vector(values))
+}
+
+#construct state-specific volatility scales with an exact finite-unit coefficient of variation
+
+.sim.vol.mult <- function(z, cv_h) {
+  if (cv_h == 0) {
+    return(rep(1, length(z)))
+  }
+
+  difference <- function(kappa) {
+    scaled <- kappa*z
+    scaled <- scaled - max(scaled)
+    multiplier <- exp(scaled)
+    sqrt(mean((multiplier - mean(multiplier))^2))/mean(multiplier) - cv_h
+  }
+
+  upper <- 1
+
+  while (difference(upper) < 0 && upper < 1024) {
+    upper <- upper*2
+  }
+
+  kappa <- stats::uniroot(difference, interval = c(0, upper),
+                          tol = 1e-12)$root
+  multiplier <- exp(kappa*z - max(kappa*z))
+  multiplier/sqrt(mean(multiplier^2))
+}
+
+#population-weight center a demographic path in every period
+
+.center.sim.path <- function(path, poststrat, group) {
+  weights <- dplyr::group_by(poststrat, level = .data[[group]]) |>
+    dplyr::summarise(weight = sum(.data$national_weight), .groups = "drop")
+
+  dplyr::left_join(path, weights, by = "level") |>
+    dplyr::group_by(.data$year) |>
+    dplyr::mutate(value = .data$value -
+                    stats::weighted.mean(.data$value, .data$weight)) |>
+    dplyr::ungroup() |>
+    dplyr::select(-"weight")
+}
+
+#generate one latent population and repeated exact-size grouped-binomial samples
+
+.generate.simulation <- function(parameters, poststrat, demographics, seed) {
+  set.seed(seed)
+
+  T <- parameters$T
+  states <- unique(poststrat$state)
+  state_z <- as.numeric(scale(stats::rnorm(length(states))))
+  volatility_z <- as.numeric(scale(stats::rnorm(length(states))))
+  state_multiplier <- .sim.vol.mult(volatility_z, parameters$cv_h)
+  state_sd <- parameters$nu_state*state_multiplier
+
+  stable_state <- tibble::tibble(level = states, year = NA_integer_,
+                                 parameter = "state",
+                                 value = parameters$sigma_state*state_z,
+                                 component = "stable")
+
+  state_scale <- tibble::tibble(level = states, year = NA_integer_,
+                                parameter = "state_volatility",
+                                value = state_multiplier,
+                                component = "scale")
+
+  beta_path <- .sim.ar1("beta_0", T, parameters$beta_0,
+                        parameters$nu_beta, parameters$rho, "beta_0")
+
+  gamma_path <- .sim.ar1("gamma", T, parameters$gamma,
+                         parameters$nu_gamma, parameters$rho, "gamma")
+
+  state_path <- .sim.ar1(states, T, 0, state_sd, parameters$rho,
+                         "state", parameters$p) |>
+    dplyr::group_by(.data$year) |>
+    dplyr::mutate(value = .data$value - mean(.data$value)) |>
+    dplyr::ungroup()
+
+  demographic_effects <- .sim.dem.effects(poststrat, demographics)
+
+  demographic_paths <- lapply(demographics, function(group) {
+    .sim.ar1(unique(poststrat[[group]]), T, 0, parameters$nu_group,
+             parameters$rho, group) |>
+      .center.sim.path(poststrat, group)
+  })
+
+  names(demographic_paths) <- demographics
+
+  cell_prob <- tidyr::crossing(poststrat, year = seq_len(T)) |>
+    dplyr::left_join(dplyr::select(beta_path, "year",
+                                   beta_0 = "value"), by = "year") |>
+    dplyr::left_join(dplyr::select(gamma_path, "year",
+                                   gamma = "value"), by = "year") |>
+    dplyr::left_join(dplyr::select(state_path, state = "level",
+                                   "year", state_effect = "value"),
+                     by = c("state", "year")) |>
+    dplyr::left_join(dplyr::select(stable_state, state = "level",
+                                   stable_state_effect = "value"),
+                     by = "state") |>
+    dplyr::mutate(eta_base = .data$beta_0 + .data$gamma*.data$pres +
+                    .data$state_effect + .data$stable_state_effect)
+
+  for (group in demographics) {
+    dynamic <- demographic_paths[[group]]
+
+    stable <- dplyr::filter(demographic_effects,
+                            .data$parameter == group)
+
+    cell_prob <- dplyr::left_join(cell_prob,
+      dplyr::select(dynamic, level = "level", "year",
+                    dynamic_group_effect = "value"),
+                    by = stats::setNames(c("level", "year"),
+                                         c(group, "year"))) |>
+      dplyr::left_join(dplyr::select(stable, level = "level",
+                                     stable_group_effect = "stable_effect"),
+                       by = stats::setNames("level", group)) |>
+      dplyr::mutate(eta_base = .data$eta_base +
+                      .data$dynamic_group_effect +
+                      .data$stable_group_effect) |>
+      dplyr::select(-"dynamic_group_effect", -"stable_group_effect")
+  }
+
+  mean_difference <- function(shift) {
+    stats::weighted.mean(stats::plogis(cell_prob$eta_base + shift),
+                         cell_prob$national_weight) - parameters$pi_bar
+  }
+
+  beta_shift <- stats::uniroot(mean_difference, interval = c(-30, 30),
+                               tol = 1e-12)$root
+
+  cell_prob <- dplyr::mutate(cell_prob,
+                             eta = .data$eta_base + beta_shift,
+                             prob = stats::plogis(.data$eta))
+
+  pop_truth <- dplyr::group_by(cell_prob, .data$state, .data$year) |>
+    dplyr::summarise(truth = stats::weighted.mean(.data$prob,
+                                                  .data$within_state_weight),
+                     .groups = "drop") |>
+    dplyr::mutate(cond_id = 1L, .before = 1)
+
+  survey_columns <- c("cell_id", "state", "year", demographics, "pres",
+                      "Y", "Y_failure", "Y_total")
+
+  survey <- dplyr::bind_rows(lapply(seq_len(parameters$replicates),
+                                    function(sample_id) {
+    dplyr::bind_rows(lapply(seq_len(T), function(period) {
+      period_data <- dplyr::filter(cell_prob, .data$year == period)
+      Y_total <- as.vector(stats::rmultinom(
+        1, size = parameters$sample_sizes[[period]],
+        prob = period_data$national_weight))
+      dplyr::mutate(period_data,
+                    Y_total = Y_total,
+                    Y = stats::rbinom(dplyr::n(), .data$Y_total, .data$prob),
+                    Y_failure = .data$Y_total - .data$Y) |>
+        dplyr::filter(.data$Y_total > 0) |>
+        dplyr::select(dplyr::all_of(survey_columns))})) |>
+      dplyr::mutate(cond_id = 1L, samp_id = sample_id, .before = 1)}))
+
+  latent_par <- dplyr::bind_rows(
+    dplyr::mutate(beta_path, component = "dynamic"),
+    dplyr::mutate(gamma_path, component = "dynamic"),
+    dplyr::mutate(state_path, component = "dynamic"),
+    stable_state, state_scale,
+    dplyr::bind_rows(lapply(demographic_paths, dplyr::mutate,
+                            component = "dynamic")),
+    dplyr::transmute(demographic_effects,
+                     level = .data$level,
+                     year = NA_integer_,
+                     parameter = .data$parameter,
+                     value = .data$stable_effect,
+                     component = "stable"),
+    tibble::tibble(level = "population",
+                   year = NA_integer_,
+                   parameter = "beta_shift",
+                   value = beta_shift,
+                   component = "calibration")) |>
+    dplyr::mutate(cond_id = 1L, .before = 1)
+
+  list(survey = survey, pop_truth = pop_truth, latent_par = latent_par)
+}
+
 #read only the variables required from an original IPUMS USA extract
 
 .read.ipums <- function(path) {

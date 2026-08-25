@@ -12,7 +12,7 @@
 #' @param demographics Character vector defining the poststratification-cell
 #'   demographics. See [buildPoststrat()].
 #' @param ipums_api_key Optional IPUMS API key used when `poststrat = TRUE` and
-#'   `ipums` is omitted. Alternatively, set `IPUMS_API_KEY`.
+#'   `ipums` is omitted. Alternatively, set environment variable `IPUMS_API_KEY`.
 #' @param cache_dir Directory used to retain downloaded files. Defaults to the
 #'   directory returned by [tools::R_user_dir()].
 #' @param refresh Logical. Download fresh copies even when cached files are
