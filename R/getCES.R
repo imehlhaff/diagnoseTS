@@ -9,7 +9,7 @@
 #' @param ipums Optional path to a manually downloaded IPUMS USA extract. See
 #'   [buildPoststrat()] for supported formats. Used only when `poststrat = TRUE`.
 #'   When omitted, the exact extract is requested through the IPUMS API.
-#' @param demographics Character vector defining the poststratification-cell
+#' @param groups Character vector defining the poststratification-cell
 #'   demographics. See [buildPoststrat()].
 #' @param ipums_api_key Optional IPUMS API key used when `poststrat = TRUE` and
 #'   `ipums` is omitted. Alternatively, set environment variable `IPUMS_API_KEY`.
@@ -39,7 +39,7 @@
 #' @export
 
 getCES <- function(poststrat = TRUE, ipums = NULL,
-                   demographics = c("sex_race", "age", "educ"),
+                   groups = c("sex_race", "age", "educ"),
                    ipums_api_key = Sys.getenv("IPUMS_API_KEY", unset = ""),
                    cache_dir = tools::R_user_dir("diagnoseTS", "data"),
                    refresh = FALSE) {
@@ -47,7 +47,7 @@ getCES <- function(poststrat = TRUE, ipums = NULL,
     stop("`poststrat` must be either `TRUE` or `FALSE`.", call. = FALSE)
   }
   poststrat_data <- if (poststrat) {
-    buildPoststrat(ipums, benchmark = "ces", demographics = demographics,
+    buildPoststrat(ipums, benchmark = "ces", groups = groups,
                    cache_dir = cache_dir, ipums_api_key = ipums_api_key,
                    refresh = refresh)
   } else {
@@ -55,7 +55,7 @@ getCES <- function(poststrat = TRUE, ipums = NULL,
   }
 
   files <- .dv.files("ces_data.rds", cache_dir, refresh)
-  data <- .add.demographics(readRDS(files[["ces_data.rds"]]), demographics)
+  data <- .add.demographics(readRDS(files[["ces_data.rds"]]), groups)
   last_year <- max(data$year)
   data <- dplyr::select(data, -dplyr::any_of("pres")) |>
     dplyr::left_join(.ces.pres(last_year), by = c("state", "year"))

@@ -23,7 +23,7 @@
 #'   `YEAR`, `MULTYEAR`, `STATEICP`, `PERWT`, `SEX`, `AGE`, `RACE`, `HISPAN`, and
 #'   `EDUCD`. When omitted, the extract is requested through the IPUMS API.
 #' @param benchmark Frame to construct: `"ces"` or `"simulation"`.
-#' @param demographics Character vector defining the demographic dimensions of
+#' @param groups Character vector defining the demographic dimensions of
 #'   the poststratification cells. May include any combination of `"sex"`, `"race"`,
 #'   `"sex_race"`, `"age"`, and `"educ"`. An empty vector produces a state-only frame.
 #' @param cache_dir Directory used to retain the constructed frame. Defaults to the
@@ -35,9 +35,11 @@
 #'
 #' @return For `"ces"`, a tibble with `state`, `year`, demographic-cell population
 #'   count, presidential vote share, and within-state-year weight. For
-#'   `"simulation"`, a tibble with a stable `cell_id`, `state`, demographic
-#'   categories, standardized presidential vote share, population count,
-#'   within-state weight, and national weight.
+#'   `"simulation"`, a tibble with a stable `cell_id`, `unit` (state
+#'   abbreviation), demographic categories, standardized presidential vote share
+#'   (`pres`), population `count`, `within_unit_weight`, and `overall_weight`.
+#'   These are the column names [simulateTS()] expects by default, so the
+#'   simulation frame can be passed to it as `population` directly.
 #'
 #' @examples
 #' \dontrun{
@@ -47,20 +49,20 @@
 #' @export
 
 buildPoststrat <- function(ipums = NULL, benchmark = c("ces", "simulation"),
-                           demographics = c("sex_race", "age", "educ"),
+                           groups = c("sex_race", "age", "educ"),
                            cache_dir = tools::R_user_dir("diagnoseTS", "data"),
                            ipums_api_key = Sys.getenv("IPUMS_API_KEY", unset = ""),
                            refresh = FALSE) {
   benchmark <- match.arg(benchmark)
-  allowed_demographics <- c("sex", "race", "sex_race", "age", "educ")
-  if (!is.character(demographics) || anyNA(demographics) ||
-      any(!demographics %in% allowed_demographics) || anyDuplicated(demographics)) {
-    stop("`demographics` must contain unique values drawn from: ",
-         paste(allowed_demographics, collapse = ", "), ".", call. = FALSE)
+  allowed_groups <- c("sex", "race", "sex_race", "age", "educ")
+  if (!is.character(groups) || anyNA(groups) ||
+      any(!groups %in% allowed_groups) || anyDuplicated(groups)) {
+    stop("`groups` must contain unique values drawn from: ",
+         paste(allowed_groups, collapse = ", "), ".", call. = FALSE)
   }
-  cell_vars <- demographics
+  cell_vars <- groups
   ipums <- .resolve.ipums(ipums, benchmark, cache_dir, ipums_api_key, refresh)
-  cache_file <- .post.cache(ipums, benchmark, demographics, cache_dir)
+  cache_file <- .post.cache(ipums, benchmark, groups, cache_dir)
   if (file.exists(cache_file) && !refresh) {
     return(readRDS(cache_file))
   }
@@ -154,26 +156,32 @@ buildPoststrat <- function(ipums = NULL, benchmark = c("ces", "simulation"),
       dplyr::arrange(.data$state, .data$year,
                      dplyr::across(dplyr::all_of(cell_vars)))
   } else {
+    #the simulation frame uses the general unit, count, and weight names that simulateTS() expects
     poststrat <- dplyr::filter(census, .data$state %in% datasets::state.abb) |>
       dplyr::group_by(.data$state,
                       dplyr::across(dplyr::all_of(cell_vars))) |>
-      dplyr::summarise(N_sc = sum(.data$perwt), .groups = "drop") |>
-      dplyr::filter(.data$N_sc > 0) |>
+      dplyr::summarise(count = sum(.data$perwt), .groups = "drop") |>
+      dplyr::filter(.data$count > 0) |>
       dplyr::left_join(.sim.pres(), by = "state") |>
-      dplyr::arrange(.data$state,
+      dplyr::rename(unit = "state") |>
+      dplyr::arrange(.data$unit,
                      dplyr::across(dplyr::all_of(cell_vars))) |>
-      dplyr::group_by(.data$state) |>
-      dplyr::mutate(within_state_weight = .data$N_sc/sum(.data$N_sc)) |>
+      dplyr::group_by(.data$unit) |>
+      dplyr::mutate(within_unit_weight = .data$count/sum(.data$count)) |>
       dplyr::ungroup() |>
-      dplyr::mutate(national_weight = .data$N_sc/sum(.data$N_sc),
+      dplyr::mutate(overall_weight = .data$count/sum(.data$count),
                     cell_id = dplyr::row_number()) |>
-      dplyr::select(dplyr::all_of(c("cell_id", "state", cell_vars, "pres",
-                                    "N_sc", "within_state_weight",
-                                    "national_weight")))
+      dplyr::select(dplyr::all_of(c("cell_id", "unit", cell_vars, "pres",
+                                    "count", "within_unit_weight",
+                                    "overall_weight")))
   }
-  weight_check <- dplyr::group_by(poststrat, .data$state,
-                                  dplyr::across(dplyr::any_of("year"))) |>
-    dplyr::summarise(total = sum(.data$within_state_weight), .groups = "drop")
+  weight_check <- if (benchmark == "ces") {
+    dplyr::group_by(poststrat, .data$state, .data$year) |>
+      dplyr::summarise(total = sum(.data$within_state_weight), .groups = "drop")
+  } else {
+    dplyr::group_by(poststrat, .data$unit) |>
+      dplyr::summarise(total = sum(.data$within_unit_weight), .groups = "drop")
+  }
   if (any(!is.finite(poststrat$pres)) ||
       any(abs(weight_check$total - 1) > 1e-8)) {
     stop("Frame contains missing presidential-vote values or within-state population weights that do not sum to one. Check for unmatched state identifiers, invalid PERWT values, or an incompatible IPUMS extract, then rerun with `refresh = TRUE`.",

@@ -7,7 +7,7 @@
 buildPoststrat(
   ipums = NULL,
   benchmark = c("ces", "simulation"),
-  demographics = c("sex_race", "age", "educ"),
+  groups = c("sex_race", "age", "educ"),
   cache_dir = tools::R_user_dir("diagnoseTS", "data"),
   ipums_api_key = Sys.getenv("IPUMS_API_KEY", unset = ""),
   refresh = FALSE
@@ -23,7 +23,7 @@ available in the same directory with the same file stem. Extract must contain
 
 \item{benchmark}{Frame to construct: \code{"ces"} or \code{"simulation"}.}
 
-\item{demographics}{Character vector defining the demographic dimensions of
+\item{groups}{Character vector defining the demographic dimensions of
 the poststratification cells. May include any combination of \code{"sex"}, \code{"race"},
 \code{"sex_race"}, \code{"age"}, and \code{"educ"}. An empty vector produces a state-only frame.}
 
@@ -39,9 +39,11 @@ frame is available.}
 \value{
 For \code{"ces"}, a tibble with \code{state}, \code{year}, demographic-cell population
 count, presidential vote share, and within-state-year weight. For
-\code{"simulation"}, a tibble with a stable \code{cell_id}, \code{state}, demographic
-categories, standardized presidential vote share, population count,
-within-state weight, and national weight.
+\code{"simulation"}, a tibble with a stable \code{cell_id}, \code{unit} (state
+abbreviation), demographic categories, standardized presidential vote share
+(\code{pres}), population \code{count}, \code{within_unit_weight}, and \code{overall_weight}.
+These are the column names \code{\link[=simulateTS]{simulateTS()}} expects by default, so the
+simulation frame can be passed to it as \code{population} directly.
 }
 \description{
 Converts an IPUMS USA extract into the demographic-population frame used by

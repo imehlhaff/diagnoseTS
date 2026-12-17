@@ -11,6 +11,7 @@ diagnoseTS(
   unit,
   groups = NULL,
   predictors = NULL,
+  standardize = FALSE,
   weight = NULL,
   bootstrap = FALSE,
   reps = 1000,
@@ -23,107 +24,134 @@ diagnoseTS(
 )
 }
 \arguments{
-\item{data}{Data frame containing individual binary responses.}
+\item{data}{Data frame containing individual binary observations.}
 
-\item{outcome}{Character string naming the binary outcome column.}
+\item{outcome}{Character string naming the binary outcome column. Outcome may be numeric, logical, or a factor or character vector with
+values \code{"0"} and \code{"1"}.}
 
-\item{time}{Character string naming the time-period column.}
+\item{time}{Character string naming the time-period column. Identifier must
+be numeric, \code{Date}, \code{POSIXct}, or an ordered factor whose levels give
+temporal order. Unevenly spaced observations are treated as equidistant, that is, no missing periods are allowed.}
 
-\item{unit}{Character string naming the geographic unit column.}
+\item{unit}{Character string naming the unit column.}
 
-\item{groups}{Character vector naming categorical individual-level
-predictors. The default fits no group terms.}
+\item{groups}{Character vector naming categorical observation-level
+predictors. The default fits no group terms. A group variable
+with only one observed level in a period is omitted from that period.}
 
-\item{predictors}{Character vector naming observed geographic
-unit-level predictors. Numeric predictors should be centered if
-the period intercept is to represent an average national level.
-The default uses no unit-level predictors.}
+\item{predictors}{Character vector naming observed unit-level
+predictors. Numeric predictors are centered within each period
+at their mean across units, so the period intercept represents the level of
+an average unit. Factor, character, ordered factor, and logical predictors
+enter with sum-to-zero contrasts. The default uses no unit-level
+predictors.}
+
+\item{standardize}{Logical scalar indicating whether to divide numeric
+predictors by their standard deviation across units within each period
+after centering.}
 
 \item{weight}{Optional character string naming a sampling-weight
 column.}
 
-\item{bootstrap}{Logical scalar indicating whether to estimate uncertainty
-by bootstrapping the complete diagnostic procedure.}
+\item{bootstrap}{Logical indicating whether to estimate uncertainty
+via bootstrapping.}
 
-\item{reps}{Integer scalar giving the number of bootstrap replicates.}
+\item{reps}{Integer giving number of bootstrap iterations.}
 
-\item{resample}{Character string selecting \code{"unit_period"}, \code{"period"},
+\item{resample}{Character string. Can be one of: \code{"unit_period"}, \code{"period"},
 \code{"unit"}, \code{"unstratified"}, or \code{"cluster"}. \code{"unit_period"} resamples
-respondents within each unit-period combination. \code{"period"} preserves each
+observations within each unit-period combination. \code{"period"} preserves each
 period's total sample size while allowing unit sample sizes to vary.
-\code{"unit"} preserves each geographic unit's total sample size while allowing
+\code{"unit"} preserves each unit's total sample size while allowing
 period sample sizes to vary. \code{"unstratified"} preserves only the overall
 sample size. \code{"cluster"} resamples entire primary sampling units while
-retaining their observed respondents as a block.}
+retaining their observations as a block.}
 
-\item{cluster}{Optional character string naming the primary-sampling-unit
-column. It is required for cluster resampling.}
+\item{cluster}{Optional character string giving the primary-sampling-unit
+column. Required when \code{resample = "cluster"}.}
 
-\item{strata}{Optional character vector naming the survey-design strata
-within which primary sampling units should be resampled. The period column
+\item{strata}{Optional character vector giving the sampling-design strata
+within which observations should be resampled. The period column
 is added automatically unless \code{cluster_across_time = TRUE}.}
 
-\item{cluster_across_time}{Logical scalar indicating whether the same sampled
+\item{cluster_across_time}{Logical indicating whether the same sampled
 clusters persist across periods. If \code{FALSE}, clusters are resampled
-independently within each period. If \code{TRUE}, each selected cluster carries
-all of its observed periods into the bootstrap replicate.}
+independently within each period. If \code{TRUE}, each selected cluster retains
+all observed periods.}
 
-\item{conf}{Numeric scalar between zero and one giving the confidence level
+\item{conf}{Numeric value between zero and one giving the confidence level
 for percentile intervals.}
 
-\item{seed}{Optional integer scalar used to reproduce the bootstrap draws.}
+\item{seed}{Optional integer giving the random seed. When \code{NULL}, draws come from the system RNG state.}
 }
 \value{
-A named list containing \code{first_period}, \code{last_period}, \code{T},
-\code{num_units}, \code{pi_bar}, \code{rho}, \code{nu_beta}, \code{nu_state}, \code{nu_group}, \code{lambda},
-\code{sigma_state}, \code{p}, and \code{cv_h}. It also contains \code{sample_sizes}, a numeric
-vector whose names are the observed periods. \code{nu_beta} and \code{nu_group} are
-the stationary standard deviations of the period intercept and demographic
-group effects, respectively. When \code{bootstrap = TRUE}, the list additionally
-contains \code{bootstrap}, whose \code{summary} element reports the bootstrap mean,
-estimated bias, standard error, and percentile interval for every
-stochastic diagnostic; \code{draws} contains every replicate; and \code{design}
-records the resampling settings.
+A named list of parameters and characteristics of the time series.
+In general, outputs can be passed directly to the matching arguments of
+\code{\link[=simulateTS]{simulateTS()}}. When \code{bootstrap = TRUE}, the list additionally
+contains \code{bootstrap}, whose \code{summary} element reports, for every
+diagnostic, the number of replicates in which it was defined
+(\code{n_valid}) and the bootstrap mean, estimated bias, standard error, and
+confidence interval calculated over those replicates. Diagnostics that are
+undefined, such as \code{nu_group}
+when \code{groups = NULL}, are omitted from \code{summary}. Predictor coefficients
+appear as \code{gamma[entry]} and \code{nu_gamma[entry]}. \code{draws} contains every
+replicate, with \code{NA} values for replicates that failed and for
+parameters a replicate could not estimate.
+\code{design} records resampling settings.
 }
 \description{
 Fits a separate logistic regression in each period, uses
 differences between observed and fitted unit-level logits to
-construct residual unit series, and then calculates nine
+construct residual unit series, and then calculates eleven
 empirical characteristics of the time series:
 }
 \details{
 \enumerate{
-\item state temporal variation (\code{nu_state}), the stationary standard
+\item unit temporal variation (\code{nu_unit}), the stationary standard
 deviation of residual unit effects over time;
 \item temporal persistence (\code{rho}), the extent to which residual
 unit differences carry forward between adjacent periods;
 \item shock prevalence (\code{p}), where higher values indicate frequent
 incremental changes and lower values indicate rarer, more abrupt
 changes;
-\item national variance share (\code{lambda}), the proportion of
+\item aggregate variance share (\code{lambda}), the proportion of
 temporal variance attributable to changes in the period
-intercept;
+intercept shared by all units;
 \item average outcome prevalence (\code{pi_bar}), the weighted proportion
 of observations for which the outcome equals \eqn{1};
-\item stable unit heterogeneity (\code{sigma_state}), the standard
-deviation across units in their mean residual effects;
+\item stable unit heterogeneity (\code{sigma_unit}), the standard
+deviation across units in their stable residual effects;
 \item unit volatility heterogeneity (\code{cv_h}), the coefficient of
 variation across units in their temporal innovation scales;
+\item predictor coefficients (\code{gamma}), the average over periods of each
+unit-level predictor's coefficient;
+\item predictor coefficient variation (\code{nu_gamma}), the stationary standard
+deviation of each coefficient around its over-time average;
 \item time-series length (\code{T}), the number of observed periods; and
 \item period-specific sample sizes (\code{sample_sizes}), the number of
 complete observations used in each period's auxiliary regression.
 }
 
+Unit temporal variation (\code{nu_unit}), temporal persistence (\code{rho}), and
+stable unit heterogeneity (\code{sigma_unit}) are estimated jointly by maximum
+likelihood. \code{rho} is bounded at \eqn{\pm 0.99}. When T is small or \code{rho} is large, bootstrap intervals
+will widen to reflect uncertainty about the decomposition between stable and persistent components.
+
+Shock prevalence (\code{p}) and volatility heterogeneity (\code{cv_h}) are calculated
+from fourth moments of the unit innovations. When T is small, moment
+estimates can fall outside the admissible range and are capped at 1 or
+0 (\code{p}) or at 0 (\code{cv_h}).
+
 Every bootstrap replicate refits the period-specific logistic regressions
 before reconstructing the unit residual series. The default
 \code{"unit_period"} procedure treats the observed units and periods as fixed and
 conditions on their realized sample sizes. The \code{"period"} procedure is
-appropriate when respondents are sampled independently within each wave and
-geographic sample sizes are allowed to vary, including the possibility that
+appropriate when observations are sampled independently within each period
+and unit sample sizes are allowed to vary, including the possibility that
 sparsely sampled units are absent from individual replicates.
 
 The \code{"unit_period"}, \code{"period"}, \code{"unit"}, and \code{"unstratified"} procedures
-differ only in which respondent sample sizes are treated as fixed.
+differ only in which sample sizes are treated as fixed.
 \code{"unit_period"} fixes every unit-period sample size. \code{"period"} permits
 sparsely sampled units to disappear from particular replicates, whereas
 \code{"unit"} permits sparsely sampled periods to disappear within particular
@@ -131,15 +159,15 @@ units. \code{"unstratified"} permits both period and unit sample sizes to vary.
 The appropriate choice depends on which allocations the original sampling
 design fixed.
 
-The \code{"cluster"} procedure corresponds to surveys that first sample primary
-sampling units such as localities, neighborhoods, or schools. It keeps the
-observed respondents within each selected primary sampling unit together as
+The \code{"cluster"} procedure corresponds to designs that first sample primary
+sampling units such as localities, schools, or organizations. It keeps the
+observations within each selected primary sampling unit together as
 one empirical block and captures uncertainty about which primary sampling
 units were selected. This is the appropriate available procedure for the
 cluster-sampled polling problem studied by Auslen (2024) when PSU and
-sampling-stratum identifiers are available. Surveys requiring replication
+sampling-stratum identifiers are available. Designs requiring replication
 of additional sampling stages should instead use design-based replicate
-weights or specialized survey software.
+weights or specialized software for complex sampling designs.
 
 By default, the cluster procedures resample primary sampling units
 independently within each period and the sampling strata supplied through
@@ -149,29 +177,29 @@ its complete observed temporal history into the replicate. Thus,
 \code{cluster_across_time} determines whether cluster selection is independent
 across periods or persistent over time.
 
-Clustered surveys should use their actual sampling strata and primary
+Clustered designs should use their actual sampling strata and primary
 sampling units whenever those variables are available. The cluster
-procedures retain the original survey weights; they do not reconstruct
+procedures retain the original sampling weights; they do not reconstruct
 design-based replicate weights for unequal-probability or more complex
-survey designs.
+sampling designs.
 
 Time periods themselves are never resampled because their ordering defines
 the adjacent-period transitions used to estimate temporal persistence. The
-function likewise does not resample geographic units as though they were
+function likewise does not resample units as though they were
 drawn from a hypothetical population of units.
 }
 \examples{
 set.seed(123)
-example_data <- tidyr::crossing(year = 1:5, state = letters[1:4], person = 1:30) |>
+example_data <- tidyr::crossing(period = 1:5, unit = letters[1:4], person = 1:30) |>
   dplyr::mutate(group = rep(c("a", "b"), length.out = dplyr::n()),
                 x = rep(seq(-1, 1, length.out = 4), each = 30, times = 5),
                 y = stats::rbinom(dplyr::n(), 1,
-                                  stats::plogis(-0.5 + 0.3*x + 0.1*year)))
+                                  stats::plogis(-0.5 + 0.3*x + 0.1*period)))
 
-diagnoseTS(example_data, outcome = "y", time = "year", unit = "state",
+diagnoseTS(example_data, outcome = "y", time = "period", unit = "unit",
            groups = "group", predictors = "x")
 
-diagnoseTS(example_data, outcome = "y", time = "year", unit = "state",
+diagnoseTS(example_data, outcome = "y", time = "period", unit = "unit",
            groups = "group", predictors = "x", bootstrap = TRUE,
            reps = 5, seed = 123)
 

@@ -5,51 +5,71 @@
 \title{Simulate a Repeated Cross-Sectional Time Series}
 \usage{
 simulateTS(
-  nu_state = 0.2,
+  nu_unit = 0.2,
   rho = 0.5,
   p = 0.5,
   lambda = 0.5,
   pi_bar = 0.5,
-  sigma_state = 0.1,
+  sigma_unit = 0.1,
   cv_h = 0.5,
+  gamma = 0.1,
+  nu_gamma = 0,
+  nu_group = 0.1,
   T = 10,
-  sample_sizes = 2500,
+  sample_sizes = 2000,
   replicates = 100,
   population = NULL,
-  demographics = c("sex_race", "age", "educ"),
-  unit = "state",
-  population_count = "N_sc",
+  groups = c("sex_race", "age", "educ"),
+  unit = "unit",
+  population_count = "count",
   predictor = NULL,
+  standardize = FALSE,
   ipums = NULL,
   ipums_api_key = Sys.getenv("IPUMS_API_KEY", unset = ""),
   cache_dir = tools::R_user_dir("diagnoseTS", "data"),
   refresh = FALSE,
-  seed = 123
+  seed = NULL
 )
 }
 \arguments{
-\item{nu_state}{Nonnegative numeric scalar giving the stationary standard
-deviation of state effects over time. \code{lambda} and \code{nu_state} cannot vary
-independently. If only one is specified, the other is adjusted automatically
-to preserve a constant total temporal variance.}
+\item{nu_unit}{Nonnegative numeric scalar giving the stationary standard
+deviation of unit effects over time. \code{lambda} and \code{nu_unit} jointly
+determine the variance of the over-time innovations. If only \code{lambda} is
+specified, total temporal variance is reallocated between
+the aggregate and unit components. Otherwise, \code{nu_unit} is used as given and the aggregate temporal scale is derived for the given \code{lambda}. \code{lambda = 1} therefore requires \code{nu_unit = 0}.}
 
 \item{rho}{Numeric scalar giving temporal persistence in \eqn{(-1, 1)}.}
 
-\item{p}{Numeric scalar in \eqn{(0, 1]} giving the probability that a state receives
+\item{p}{Numeric scalar in \eqn{(0, 1]} giving the probability that a unit receives
 an innovation in a given time period. Values near one produce frequent
 incremental changes; near zero produce rarer, larger changes.}
 
 \item{lambda}{Numeric scalar in \eqn{[0, 1]} giving the proportion of temporal variance
-attributable to a national trend.}
+attributable to an aggregate trend shared by all units.}
 
 \item{pi_bar}{Numeric scalar in \eqn{(0, 1)} giving the population-average probability
 that the binary outcome equals one.}
 
-\item{sigma_state}{Nonnegative numeric scalar giving the standard deviation of
-stable state effects.}
+\item{sigma_unit}{Nonnegative numeric scalar giving the standard deviation of
+stable unit effects.}
 
 \item{cv_h}{Nonnegative numeric scalar giving the coefficient of variation in
-state innovations.}
+unit innovations.}
+
+\item{gamma}{Numeric coefficients on the unit-level predictors, on the logit
+scale. A single unnamed value is allowed when there is exactly one numeric
+predictor. Otherwise, supply a named vector with one value for each numeric
+predictor, named by its column, and one value for each level of each
+categorical predictor, named \code{"predictor:level"}. These are also the names
+returned by \code{\link[=diagnoseTS]{diagnoseTS()}}.}
+
+\item{nu_gamma}{Nonnegative numeric stationary standard deviation of each
+coefficient's AR(1) path around its value in \code{gamma}, using the same \code{rho}
+as the other temporal components. Supply one value for every coefficient or
+a named vector matching \code{gamma}. The default \code{0} holds coefficients constant.}
+
+\item{nu_group}{Nonnegative numeric scalar giving the stationary standard
+deviation of the dynamic group effects.}
 
 \item{T}{Integer scalar giving the number of periods. Must be at least 2. When
 \code{T = 2}, realized values of \code{rho}, \code{p}, and \code{cv_h} may be unstable.}
@@ -64,23 +84,34 @@ repeated samples drawn from the same population.}
 
 \item{population}{Data frame containing a cell-level population, or \code{NULL} to
 construct one from Census data using \code{\link[=buildPoststrat]{buildPoststrat()}}. Each row must
-identify a geographic unit and demographic cell and provide its population
-count. Counts determine both state sample shares and demographic composition.}
+identify a unit and group cell and provide its population
+count. Counts determine both unit sample shares and group composition.}
 
-\item{demographics}{Character vector naming the demographic columns in
-population, or the dimensions to request from \code{\link[=buildPoststrat]{buildPoststrat()}}. A manual
-population may use arbitrary demographic column names.}
+\item{groups}{Character vector naming the group columns in
+population, or the demographic dimensions to request from \code{\link[=buildPoststrat]{buildPoststrat()}}. A manual
+population may use arbitrary group column names.}
 
-\item{unit}{Character scalar naming the geographic-unit column in a manual
-population.}
+\item{unit}{Character scalar naming the unit column in a manual
+population. The default matches the frame returned by
+\code{buildPoststrat(benchmark = "simulation")}.}
 
 \item{population_count}{Character scalar naming the population-count column
-in a manual population.}
+in a manual population. The default matches the frame returned by
+\code{buildPoststrat(benchmark = "simulation")}.}
 
-\item{predictor}{Character scalar naming a numeric unit-level predictor in
-a manual population. When \code{NULL}, any units with U.S. state abbreviations are
-assigned presidential vote predictor values. Otherwise, unit-level predictor
-is set to zero.}
+\item{predictor}{Character vector naming unit-level predictor columns in a
+manual population. Each predictor must take one value within each
+unit. Numeric predictors enter with one slope each; other predictors are
+treated as categorical, with one effect per level. When \code{NULL}, a predictor
+named \code{pres} is created that assigns presidential vote predictor values to
+units with U.S. state abbreviations and zero to all other units. The
+Census-derived population contains only \code{pres}.}
+
+\item{standardize}{Logical scalar. Numeric predictors are always centered at
+their mean across units before \code{gamma} is applied; when \code{TRUE},
+they are also divided by their standard deviation across units, matching
+\code{standardize = TRUE} in \code{\link[=diagnoseTS]{diagnoseTS()}}. The returned sample and population
+retain the predictors as supplied.}
 
 \item{ipums}{Optional path to a manually downloaded IPUMS USA data file. See
 \code{\link[=buildPoststrat]{buildPoststrat()}} for supported formats. Used when \code{population} is omitted.
@@ -95,17 +126,17 @@ directory returned by \code{\link[tools:R_user_dir]{tools::R_user_dir()}}.}
 \item{refresh}{Logical. Download fresh copies even when cached files are
 available.}
 
-\item{seed}{Integer scalar giving the random seed governing the generation of the
-population and repeated samples.}
+\item{seed}{Optional integer giving the random seed. When \code{NULL}, draws come from the system RNG state.}
 }
 \value{
 A list containing \code{design}, \code{data}, and \code{poststrat}. The first element of
-\code{data} contains a grouped-binomial survey, exact state-period \code{pop_truth},
+\code{data} contains a grouped-binomial \code{sample} with columns \code{unit} and
+\code{period}, exact unit-period \code{pop_truth},
 realized \code{latent_par}, and its design row. \code{poststrat} contains population cells.
 }
 \description{
 Generates repeated cross-sectional binary data under specified temporal,
-geographic, and information conditions. Population defined by US Census data
+unit-level, and information conditions. Population defined by US Census data
 unless a custom population is supplied.
 }
 \details{
@@ -124,11 +155,11 @@ population <- tidyr::crossing(region = c("a", "b", "c"),
 simulation <- simulateTS(rho = 0.7, p = 0.4, pi_bar = 0.35,
                          T = 3, sample_sizes = c(100, 120, 140),
                          replicates = 1, population = population,
-                         demographics = "sex", unit = "region",
+                         groups = "sex", unit = "region",
                          population_count = "population",
                          predictor = "predictor")
 
-survey <- simulation$data[[1]]$survey
+sample <- simulation$data[[1]]$sample
 truth <- simulation$data[[1]]$pop_truth
 
 }

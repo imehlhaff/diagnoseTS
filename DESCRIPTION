@@ -7,7 +7,7 @@ License: CC0
 Encoding: UTF-8
 LazyData: true
 Depends: R (>= 4.1.0)
-Imports: dplyr, haven, ipumsr, jsonlite, purrr, readr, rlang, stats, tibble, tidyr
+Imports: datasets, dplyr, haven, ipumsr, jsonlite, purrr, readr, rlang, stats, tibble, tidyr, tools, utils
 URL: https://github.com/imehlhaff/diagnoseTS/
 BugReports: https://github.com/imehlhaff/diagnoseTS/issues
 Roxygen: list(markdown = TRUE)

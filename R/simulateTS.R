@@ -1,7 +1,7 @@
 #' Simulate a Repeated Cross-Sectional Time Series
 #'
 #' Generates repeated cross-sectional binary data under specified temporal,
-#' geographic, and information conditions. Population defined by US Census data
+#' unit-level, and information conditions. Population defined by US Census data
 #' unless a custom population is supplied.
 #'
 #' Most features of the population data-generating process are customizable via
@@ -10,22 +10,35 @@
 #' around the specified values because temporal changes and binary outcomes
 #' retain a stochastic element. 
 #'
-#' @param nu_state Nonnegative numeric scalar giving the stationary standard
-#'   deviation of state effects over time. `lambda` and `nu_state` cannot vary
-#'   independently. If only one is specified, the other is adjusted automatically
-#'   to preserve a constant total temporal variance.
+#' @param nu_unit Nonnegative numeric scalar giving the stationary standard
+#'   deviation of unit effects over time. `lambda` and `nu_unit` jointly
+#'   determine the variance of the over-time innovations. If only `lambda` is
+#'   specified, total temporal variance is reallocated between
+#'   the aggregate and unit components. Otherwise, `nu_unit` is used as given and the aggregate temporal scale is derived for the given `lambda`. `lambda = 1` therefore requires `nu_unit = 0`.
 #' @param rho Numeric scalar giving temporal persistence in \eqn{(-1, 1)}.
-#' @param p Numeric scalar in \eqn{(0, 1]} giving the probability that a state receives
+#' @param p Numeric scalar in \eqn{(0, 1]} giving the probability that a unit receives
 #'   an innovation in a given time period. Values near one produce frequent
 #'   incremental changes; near zero produce rarer, larger changes.
 #' @param lambda Numeric scalar in \eqn{[0, 1]} giving the proportion of temporal variance
-#'   attributable to a national trend.
+#'   attributable to an aggregate trend shared by all units.
 #' @param pi_bar Numeric scalar in \eqn{(0, 1)} giving the population-average probability
 #'   that the binary outcome equals one.
-#' @param sigma_state Nonnegative numeric scalar giving the standard deviation of
-#'   stable state effects.
+#' @param sigma_unit Nonnegative numeric scalar giving the standard deviation of
+#'   stable unit effects.
 #' @param cv_h Nonnegative numeric scalar giving the coefficient of variation in
-#'   state innovations.
+#'   unit innovations.
+#' @param gamma Numeric coefficients on the unit-level predictors, on the logit
+#'   scale. A single unnamed value is allowed when there is exactly one numeric
+#'   predictor. Otherwise, supply a named vector with one value for each numeric
+#'   predictor, named by its column, and one value for each level of each
+#'   categorical predictor, named `"predictor:level"`. These are also the names
+#'   returned by [diagnoseTS()]. 
+#' @param nu_gamma Nonnegative numeric stationary standard deviation of each
+#'   coefficient's AR(1) path around its value in `gamma`, using the same `rho`
+#'   as the other temporal components. Supply one value for every coefficient or
+#'   a named vector matching `gamma`. The default `0` holds coefficients constant.
+#' @param nu_group Nonnegative numeric scalar giving the stationary standard
+#'   deviation of the dynamic group effects.
 #' @param T Integer scalar giving the number of periods. Must be at least 2. When
 #'   `T = 2`, realized values of `rho`, `p`, and `cv_h` may be unstable.
 #' @param sample_sizes Positive integer scalar or a positive integer vector of
@@ -36,19 +49,29 @@
 #'   repeated samples drawn from the same population.
 #' @param population Data frame containing a cell-level population, or `NULL` to
 #'   construct one from Census data using [buildPoststrat()]. Each row must
-#'   identify a geographic unit and demographic cell and provide its population
-#'   count. Counts determine both state sample shares and demographic composition.
-#' @param demographics Character vector naming the demographic columns in
-#'   population, or the dimensions to request from [buildPoststrat()]. A manual
-#'   population may use arbitrary demographic column names.
-#' @param unit Character scalar naming the geographic-unit column in a manual
-#'   population.
+#'   identify a unit and group cell and provide its population
+#'   count. Counts determine both unit sample shares and group composition.
+#' @param groups Character vector naming the group columns in
+#'   population, or the demographic dimensions to request from [buildPoststrat()]. A manual
+#'   population may use arbitrary group column names.
+#' @param unit Character scalar naming the unit column in a manual
+#'   population. The default matches the frame returned by
+#'   `buildPoststrat(benchmark = "simulation")`.
 #' @param population_count Character scalar naming the population-count column
-#'   in a manual population.
-#' @param predictor Character scalar naming a numeric unit-level predictor in
-#'   a manual population. When `NULL`, any units with U.S. state abbreviations are
-#'   assigned presidential vote predictor values. Otherwise, unit-level predictor
-#'   is set to zero.
+#'   in a manual population. The default matches the frame returned by
+#'   `buildPoststrat(benchmark = "simulation")`.
+#' @param predictor Character vector naming unit-level predictor columns in a
+#'   manual population. Each predictor must take one value within each
+#'   unit. Numeric predictors enter with one slope each; other predictors are
+#'   treated as categorical, with one effect per level. When `NULL`, a predictor
+#'   named `pres` is created that assigns presidential vote predictor values to
+#'   units with U.S. state abbreviations and zero to all other units. The
+#'   Census-derived population contains only `pres`.
+#' @param standardize Logical scalar. Numeric predictors are always centered at
+#'   their mean across units before `gamma` is applied; when `TRUE`,
+#'   they are also divided by their standard deviation across units, matching
+#'   `standardize = TRUE` in [diagnoseTS()]. The returned sample and population
+#'   retain the predictors as supplied.
 #' @param ipums Optional path to a manually downloaded IPUMS USA data file. See
 #'   [buildPoststrat()] for supported formats. Used when `population` is omitted.
 #'   When omitted, the exact extract is requested through the IPUMS API.
@@ -58,11 +81,11 @@
 #'   directory returned by [tools::R_user_dir()].
 #' @param refresh Logical. Download fresh copies even when cached files are
 #'   available.
-#' @param seed Integer scalar giving the random seed governing the generation of the
-#'   population and repeated samples.
+#' @param seed Optional integer giving the random seed. When `NULL`, draws come from the system RNG state.
 #'
 #' @return A list containing `design`, `data`, and `poststrat`. The first element of
-#'   `data` contains a grouped-binomial survey, exact state-period `pop_truth`,
+#'   `data` contains a grouped-binomial `sample` with columns `unit` and
+#'   `period`, exact unit-period `pop_truth`,
 #'   realized `latent_par`, and its design row. `poststrat` contains population cells.
 #'
 #' @examples
@@ -74,26 +97,27 @@
 #' simulation <- simulateTS(rho = 0.7, p = 0.4, pi_bar = 0.35,
 #'                          T = 3, sample_sizes = c(100, 120, 140),
 #'                          replicates = 1, population = population,
-#'                          demographics = "sex", unit = "region",
+#'                          groups = "sex", unit = "region",
 #'                          population_count = "population",
 #'                          predictor = "predictor")
 #'
-#' survey <- simulation$data[[1]]$survey
+#' sample <- simulation$data[[1]]$sample
 #' truth <- simulation$data[[1]]$pop_truth
 #'
 #' @export
 
-simulateTS <- function(nu_state = 0.2, rho = 0.5, p = 0.5, lambda = 0.5,
-                       pi_bar = 0.5, sigma_state = 0.1, cv_h = 0.5, T = 10,
-                       sample_sizes = 2500, replicates = 100,
+simulateTS <- function(nu_unit = 0.2, rho = 0.5, p = 0.5, lambda = 0.5,
+                       pi_bar = 0.5, sigma_unit = 0.1, cv_h = 0.5,
+                       gamma = 0.1, nu_gamma = 0, nu_group = 0.1, T = 10,
+                       sample_sizes = 2000, replicates = 100,
                        population = NULL,
-                       demographics = c("sex_race", "age", "educ"),
-                       unit = "state", population_count = "N_sc",
-                       predictor = NULL, ipums = NULL,
+                       groups = c("sex_race", "age", "educ"),
+                       unit = "unit", population_count = "count",
+                       predictor = NULL, standardize = FALSE, ipums = NULL,
                        ipums_api_key = Sys.getenv("IPUMS_API_KEY", unset = ""),
                        cache_dir = tools::R_user_dir("diagnoseTS", "data"),
-                       refresh = FALSE, seed = 123) {
-  nu_state_set <- !missing(nu_state)
+                       refresh = FALSE, seed = NULL) {
+  nu_unit_set <- !missing(nu_unit)
   lambda_set <- !missing(lambda)
   T_set <- !missing(T)
   sample_sizes_set <- !missing(sample_sizes)
@@ -102,8 +126,13 @@ simulateTS <- function(nu_state = 0.2, rho = 0.5, p = 0.5, lambda = 0.5,
     T <- length(sample_sizes)
   }
 
-  .check.sim.parameters(nu_state, rho, p, lambda, pi_bar, sigma_state, cv_h,
-                        T, sample_sizes, replicates, seed)
+  .check.sim.parameters(nu_unit, rho, p, lambda, pi_bar, sigma_unit, cv_h,
+                        nu_group, T, sample_sizes, replicates, seed)
+
+  if (!is.logical(standardize) || length(standardize) != 1 ||
+      is.na(standardize)) {
+    stop("standardize must be either TRUE or FALSE.", call. = FALSE)
+  }
 
   if (length(sample_sizes) == 1) {
     sample_sizes <- rep(sample_sizes, T)
@@ -117,41 +146,53 @@ simulateTS <- function(nu_state = 0.2, rho = 0.5, p = 0.5, lambda = 0.5,
   sample_sizes <- as.integer(sample_sizes)
   names(sample_sizes) <- seq_len(T)
 
-  temporal_scale <- .sim.temporal.scale(nu_state, lambda, nu_state_set,
+  temporal_scale <- .sim.temporal.scale(nu_unit, lambda, nu_unit_set,
                                         lambda_set)
-  nu_state <- temporal_scale$nu_state
+  nu_unit <- temporal_scale$nu_unit
   nu_beta <- temporal_scale$nu_beta
 
-  poststrat <- .sim.population(population, demographics, unit,
+  poststrat <- .sim.population(population, groups, unit,
                               population_count, predictor, ipums,
                               ipums_api_key, cache_dir, refresh)
 
-  if (cv_h >= sqrt(dplyr::n_distinct(poststrat$state) - 1)) {
-    stop("cv_h is too large for the number of geographic units in population. Supply a value below sqrt(number of units - 1).",
+  if (cv_h >= sqrt(dplyr::n_distinct(poststrat$unit) - 1)) {
+    stop("cv_h is too large for the number of units in population. Supply a value below sqrt(number of units - 1).",
          call. = FALSE)
   }
 
-  parameters <- list(nu_state = nu_state, nu_beta = nu_beta, rho = rho, p = p,
-                     lambda = lambda, pi_bar = pi_bar, sigma_state = sigma_state,
-                     cv_h = cv_h, T = as.integer(T), sample_sizes = sample_sizes,
-                     replicates = as.integer(replicates), beta_0 = 0, gamma = 0.1,
-                     nu_gamma = 0, nu_group = 0.1)
+  predictors <- if (is.null(predictor)) "pres" else predictor
+  coefficients <- .sim.coefficients(gamma, nu_gamma, poststrat, predictors)
 
-  generated <- .generate.simulation(parameters, poststrat, demographics, seed)
+  parameters <- list(nu_unit = nu_unit, nu_beta = nu_beta, rho = rho, p = p,
+                     lambda = lambda, pi_bar = pi_bar, sigma_unit = sigma_unit,
+                     cv_h = cv_h, T = as.integer(T), sample_sizes = sample_sizes,
+                     replicates = as.integer(replicates), beta_0 = 0,
+                     coefficients = coefficients, standardize = standardize,
+                     nu_group = nu_group)
+
+  #seed immediately before generation so a seed reproduces earlier output
+  restore_seed <- .set.seed.locally(seed)
+  on.exit(restore_seed(), add = TRUE)
+  generated <- .generate.simulation(parameters, poststrat, groups)
 
   design <- tibble::tibble(point = 1L, value = NA_real_, cond_id = 1L,
-                           nu_state = nu_state, nu_beta = nu_beta,
+                           nu_unit = nu_unit, nu_beta = nu_beta,
                            rho_dgp = rho, p = p, lambda = lambda,
-                           pi_bar = pi_bar, sigma_state = sigma_state,
-                           cv_h = cv_h, nu_gamma = parameters$nu_gamma,
+                           pi_bar = pi_bar, sigma_unit = sigma_unit,
+                           cv_h = cv_h,
+                           nu_gamma = list(stats::setNames(coefficients$nu_gamma,
+                                                           coefficients$entry)),
                            beta_0 = parameters$beta_0,
-                           gamma = parameters$gamma,
-                           nu_group = parameters$nu_group,
+                           gamma = list(stats::setNames(coefficients$gamma,
+                                                        coefficients$entry)),
+                           nu_group = nu_group, standardize = standardize,
                            generated_T = as.integer(T),
                            n_replicates = as.integer(replicates),
-                           sample_sizes = list(sample_sizes))
+                           sample_sizes = list(sample_sizes),
+                           seed = if (is.null(seed)) NA_integer_ else
+                             as.integer(seed))
 
-  point <- list(survey = generated$survey,
+  point <- list(sample = generated$sample,
                 pop_truth = generated$pop_truth,
                 latent_par = generated$latent_par,
                 design = design)

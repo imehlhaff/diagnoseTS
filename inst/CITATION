@@ -1,0 +1,10 @@
+bibentry(
+  bibtype = "Unpublished",
+  title = "Leveraging Time Series Information to Improve Small-Area Estimation",
+  author = person(given = c("Isaac D."), family = "Mehlhaff"),
+  note = "Working Paper",
+  year = "2026",
+  month = "December",
+  url = "https://imehlhaff.net/assets/pdf/MRP.pdf",
+  textVersion = "Mehlhaff, Isaac D. 'Leveraging Time Series Information to Improve Small-Area Estimation.' Working Paper (December 2026). https://imehlhaff.net/assets/pdf/MRP.pdf."
+)

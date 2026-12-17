@@ -7,7 +7,7 @@
 getCES(
   poststrat = TRUE,
   ipums = NULL,
-  demographics = c("sex_race", "age", "educ"),
+  groups = c("sex_race", "age", "educ"),
   ipums_api_key = Sys.getenv("IPUMS_API_KEY", unset = ""),
   cache_dir = tools::R_user_dir("diagnoseTS", "data"),
   refresh = FALSE
@@ -22,7 +22,7 @@ require poststratification.}
 \code{\link[=buildPoststrat]{buildPoststrat()}} for supported formats. Used only when \code{poststrat = TRUE}.
 When omitted, the exact extract is requested through the IPUMS API.}
 
-\item{demographics}{Character vector defining the poststratification-cell
+\item{groups}{Character vector defining the poststratification-cell
 demographics. See \code{\link[=buildPoststrat]{buildPoststrat()}}.}
 
 \item{ipums_api_key}{Optional IPUMS API key used when \code{poststrat = TRUE} and

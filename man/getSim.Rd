@@ -8,7 +8,7 @@ getSim(
   simulation,
   poststrat = TRUE,
   ipums = NULL,
-  demographics = c("sex_race", "age", "educ"),
+  groups = c("sex_race", "age", "educ"),
   ipums_api_key = Sys.getenv("IPUMS_API_KEY", unset = ""),
   cache_dir = tools::R_user_dir("diagnoseTS", "data"),
   refresh = FALSE
@@ -16,9 +16,9 @@ getSim(
 }
 \arguments{
 \item{simulation}{Character string selecting one simulation analysis. Valid
-values are \code{"temporal_persistence"}, \code{"national_variance_share"},
-\code{"state_volatility"}, \code{"abruptness"}, \code{"outcome_prevalence"},
-\code{"state_heterogeneity"}, \code{"volatility_heterogeneity"},
+values are \code{"temporal_persistence"}, \code{"aggregate_variance_share"},
+\code{"unit_volatility"}, \code{"abruptness"}, \code{"outcome_prevalence"},
+\code{"unit_heterogeneity"}, \code{"volatility_heterogeneity"},
 \code{"time_series_length"}, or \code{"sample_size"}.}
 
 \item{poststrat}{Logical. Whether to construct and return the IPUMS-based
@@ -29,7 +29,7 @@ require poststratification.}
 \code{\link[=buildPoststrat]{buildPoststrat()}} for supported formats. Used only when \code{poststrat = TRUE}.
 When omitted, the exact extract is requested through the IPUMS API.}
 
-\item{demographics}{Character vector defining the poststratification-cell
+\item{groups}{Character vector defining the poststratification-cell
 demographics. See \code{\link[=buildPoststrat]{buildPoststrat()}}.}
 
 \item{ipums_api_key}{Optional IPUMS API key used when \code{poststrat = TRUE} and
@@ -44,7 +44,7 @@ available.}
 \value{
 A list containing \code{simulation}, \code{parameter}, \code{design}, \code{data},
 \code{poststrat}, \code{files}, and \code{catalog_file}. \code{data} is a named list, where every
-element contains a grouped-binomial \code{survey}, the corresponding \code{pop_truth},
+element contains a grouped-binomial \code{sample}, the corresponding \code{pop_truth},
 the relevant \code{latent_par}, and its one-row \code{design} record. The shared
 \code{poststrat} frame is returned once at the top level, or is \code{NULL} when
 \code{poststrat = FALSE}. See \code{\link[=buildPoststrat]{buildPoststrat()}} for the required IPUMS variables

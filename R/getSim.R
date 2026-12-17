@@ -5,9 +5,9 @@
 #' IPUMS USA extract.
 #'
 #' @param simulation Character string selecting one simulation analysis. Valid
-#'   values are `"temporal_persistence"`, `"national_variance_share"`,
-#'   `"state_volatility"`, `"abruptness"`, `"outcome_prevalence"`,
-#'   `"state_heterogeneity"`, `"volatility_heterogeneity"`,
+#'   values are `"temporal_persistence"`, `"aggregate_variance_share"`,
+#'   `"unit_volatility"`, `"abruptness"`, `"outcome_prevalence"`,
+#'   `"unit_heterogeneity"`, `"volatility_heterogeneity"`,
 #'   `"time_series_length"`, or `"sample_size"`.
 #' @param poststrat Logical. Whether to construct and return the IPUMS-based
 #'   poststratification frame. Set to `FALSE` when using a model that does not
@@ -15,7 +15,7 @@
 #' @param ipums Optional path to a manually downloaded IPUMS USA data file. See
 #'   [buildPoststrat()] for supported formats. Used only when `poststrat = TRUE`.
 #'   When omitted, the exact extract is requested through the IPUMS API.
-#' @param demographics Character vector defining the poststratification-cell
+#' @param groups Character vector defining the poststratification-cell
 #'   demographics. See [buildPoststrat()].
 #' @param ipums_api_key Optional IPUMS API key used when `poststrat = TRUE` and
 #'   `ipums` is omitted. Alternatively, set environment variable `IPUMS_API_KEY`.
@@ -26,7 +26,7 @@
 #'
 #' @return A list containing `simulation`, `parameter`, `design`, `data`,
 #'   `poststrat`, `files`, and `catalog_file`. `data` is a named list, where every
-#'   element contains a grouped-binomial `survey`, the corresponding `pop_truth`,
+#'   element contains a grouped-binomial `sample`, the corresponding `pop_truth`,
 #'   the relevant `latent_par`, and its one-row `design` record. The shared
 #'   `poststrat` frame is returned once at the top level, or is `NULL` when
 #'   `poststrat = FALSE`. See [buildPoststrat()] for the required IPUMS variables
@@ -44,7 +44,7 @@
 #' @export
 
 getSim <- function(simulation, poststrat = TRUE, ipums = NULL,
-                   demographics = c("sex_race", "age", "educ"),
+                   groups = c("sex_race", "age", "educ"),
                    ipums_api_key = Sys.getenv("IPUMS_API_KEY", unset = ""),
                    cache_dir = tools::R_user_dir("diagnoseTS", "data"),
                    refresh = FALSE) {
@@ -53,7 +53,7 @@ getSim <- function(simulation, poststrat = TRUE, ipums = NULL,
     stop("`poststrat` must be either `TRUE` or `FALSE`.", call. = FALSE)
   }
   poststrat_data <- if (poststrat) {
-    buildPoststrat(ipums, benchmark = "simulation", demographics = demographics,
+    buildPoststrat(ipums, benchmark = "simulation", groups = groups,
                    cache_dir = cache_dir, ipums_api_key = ipums_api_key,
                    refresh = refresh)
   } else {
@@ -77,7 +77,7 @@ getSim <- function(simulation, poststrat = TRUE, ipums = NULL,
   data <- lapply(seq_len(nrow(design)), function(i) {
     point <- design[i, , drop = FALSE]
     out <- .sim.point(conditions[[point$file[[1]]]], point)
-    out$survey <- .add.demographics(out$survey, demographics)
+    out$sample <- .add.demographics(out$sample, groups)
     out
   })
 
