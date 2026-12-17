@@ -98,6 +98,53 @@ The named elements of `diagnostics` use the following shorthand notation to iden
 
 The output also reports the first and last observed periods, the number of geographic units, and two additional temporal scales. `nu_beta` is the stationary standard deviation of the period intercept, while `nu_group` is the stationary standard deviation of the demographic-group effects.
 
+### Estimating Diagnostic Uncertainty
+
+Set `bootstrap = TRUE` in `diagnoseTS()` to estimate uncertainty by resampling the underlying respondents and rerunning the complete diagnostic procedure. The usual parameter estimates remain at the top level of the returned list. Its additional `bootstrap` element contains every bootstrap draw and a summary with bootstrap standard errors, bias estimates, and percentile confidence intervals.
+
+By default, respondents are resampled within geographic unit-period combinations, treating the observed units, periods, and unit-period sample sizes as fixed:
+
+```r
+uncertainty <- diagnoseTS(survey, outcome = "issue", time = "year",
+                          unit = "state",
+                          groups = c("sex_race", "age", "education"),
+                          predictors = "pres_vote", weight = "survey_weight",
+                          bootstrap = TRUE, reps = 1000, seed = 123)
+```
+
+Use `resample = "period"` when respondents were sampled independently within each wave and geographic sample sizes should vary across replicates. This procedure preserves the total sample size in every period but does not preserve the sample size of each geographic unit. Sparsely sampled units can therefore disappear from particular period-level bootstrap samples. The default `resample = "unit_period"` avoids that problem by conditioning on the observed sample size in every unit-period.
+
+The four respondent-level procedures condition on different features of the observed sample:
+
+| Setting | Sample sizes held fixed | Sample sizes allowed to vary |
+|---|---|---|
+| `resample = "unit_period"` | Every unit-period sample size | Respondent composition within unit-periods |
+| `resample = "period"` | Every period sample size | Geographic sample sizes within periods |
+| `resample = "unit"` | Every geographic-unit sample size | Period sample sizes within units |
+| `resample = "unstratified"` | Overall sample size only | Period and geographic sample sizes |
+
+Use the procedure corresponding to the allocations held fixed by the original sampling design. Period-stratified sampling can omit sparsely sampled geographic units from individual periods; unit-stratified sampling can similarly omit sparsely sampled periods within individual units.
+
+For a cluster-sampled poll, identify the primary sampling unit and the strata used to select it:
+
+```r
+uncertainty <- diagnoseTS(survey, outcome = "issue", time = "year",
+                          unit = "state", bootstrap = TRUE, reps = 1000,
+                          resample = "cluster", cluster = "locality",
+                          strata = c("region", "community_size"), seed = 123)
+```
+
+`resample = "cluster"` corresponds to a design that first samples primary sampling units such as localities, neighborhoods, or schools. The bootstrap resamples those PSUs within the supplied sampling strata and keeps each PSU's observed respondents together as an empirical block:
+
+| Survey design | Settings | Bootstrap interpretation |
+|---|---|---|
+| New PSUs are sampled in each period and observed respondents remain together as a block | `resample = "cluster"`, `cluster_across_time = FALSE` | Resamples PSU selection independently within every period |
+| The same PSUs persist across periods and observed respondents remain together as a block | `resample = "cluster"`, `cluster_across_time = TRUE` | Resamples complete PSU histories |
+
+This procedure addresses the central problem in Auslen's cluster-sampled polling application: estimates may depend heavily on which small number of localities happened to be selected. See Michael Auslen, ["Improving Subnational Opinion Estimation from Cluster-Sampled Polls"](https://doi.org/10.1017/spq.2024.16), *State Politics & Policy Quarterly* 24(4): 447-467. Surveys that need to reproduce additional sampling stages, unequal selection probabilities, or finite-population corrections should instead use published replicate weights or specialized survey-design software.
+
+`cluster_across_time` determines whether PSU selection is independent across periods or whether the same selected PSUs persist over time. Cluster resampling requires the sampling-design variables themselves. Survey weights alone cannot recover uncertainty from unobserved clustering.
+
 ### Generating New Benchmark Series
 
 The simulated benchmark datasets retrieved by `getSim()` provide the benefit of comparability across proposed models and continuity in research agendas. But researchers may wish to generate custom benchmarks that adhere to certain features. `simulateTS()` generates repeated-cross-sectional binary time series using the same data-generating process as the simulated benchmarks. Its main arguments correspond directly to the features returned by `diagnoseTS()`: `nu_state`, `rho`, `p`, `lambda`, `pi_bar`, `sigma_state`, `cv_h`, `T`, and `sample_sizes`. Defaults use simple midpoint values rather than the paper's empirical calibration.

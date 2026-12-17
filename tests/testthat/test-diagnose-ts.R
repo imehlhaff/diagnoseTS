@@ -30,6 +30,48 @@ test_that("diagnoseTS requires one outcome with enough periods", {
                "exactly one outcome")
 })
 
+test_that("diagnoseTS returns bootstrap draws and percentile intervals", {
+  set.seed(42)
+  data <- tidyr::crossing(year = 1:5, state = letters[1:4],
+                          cluster = 1:3, respondent = 1:12) |>
+    dplyr::mutate(cluster = paste(year, state, cluster, sep = "_"),
+                  group = rep(c("a", "b"), length.out = dplyr::n()),
+                  predictor = rep(seq(-1, 1, length.out = 4), each = 36,
+                                  times = 5),
+                  y = stats::rbinom(dplyr::n(), 1,
+                                    stats::plogis(-0.4 + 0.2*predictor +
+                                                   0.08*year)))
+
+  respondent_result <- diagnoseTS(data, outcome = "y", time = "year",
+                                  unit = "state", groups = "group",
+                                  predictors = "predictor", bootstrap = TRUE,
+                                  reps = 4, seed = 123)
+  cluster_result <- diagnoseTS(data, outcome = "y", time = "year",
+                               unit = "state", groups = "group",
+                               predictors = "predictor", bootstrap = TRUE,
+                               reps = 3, resample = "cluster",
+                               cluster = "cluster", seed = 123)
+  unit_result <- diagnoseTS(data, outcome = "y", time = "year",
+                            unit = "state", groups = "group",
+                            predictors = "predictor", bootstrap = TRUE,
+                            reps = 3, resample = "unit", seed = 123)
+  unstratified_result <- diagnoseTS(data, outcome = "y", time = "year",
+                                    unit = "state", groups = "group",
+                                    predictors = "predictor",
+                                    bootstrap = TRUE, reps = 3,
+                                    resample = "unstratified", seed = 123)
+
+  expect_equal(nrow(respondent_result$bootstrap$draws), 4)
+  expect_equal(nrow(respondent_result$bootstrap$summary), 9)
+  expect_true(all(c("estimate", "boot_mean", "bias", "se", "lower",
+                    "upper") %in% names(respondent_result$bootstrap$summary)))
+  expect_equal(cluster_result$bootstrap$design$resample, "cluster")
+  expect_equal(nrow(cluster_result$bootstrap$draws), 3)
+  expect_equal(unit_result$bootstrap$design$resample, "unit")
+  expect_equal(unstratified_result$bootstrap$design$resample,
+               "unstratified")
+})
+
 test_that("simulateTS returns analysis-ready exact-size samples", {
   population <- tidyr::crossing(region = c("a", "b", "c"),
                                 group = c("one", "two")) |>
@@ -53,9 +95,7 @@ test_that("simulateTS returns analysis-ready exact-size samples", {
   state_scale <- dplyr::filter(point$latent_par,
                                .data$parameter == "state_volatility")
 
-  expect_equal(names(result),
-               c("simulation", "parameter", "design", "data", "poststrat"))
-  expect_equal(result$simulation, "custom")
+  expect_equal(names(result), c("design", "data", "poststrat"))
   expect_equal(result$design$generated_T, 3)
   expect_equal(sizes$n, rep(c(80, 100, 120), 2))
   expect_equal(nrow(point$pop_truth), 9)

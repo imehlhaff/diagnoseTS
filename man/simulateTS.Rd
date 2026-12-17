@@ -28,56 +28,56 @@ simulateTS(
 )
 }
 \arguments{
-\item{nu_state}{A nonnegative numeric scalar giving the stationary standard
+\item{nu_state}{Nonnegative numeric scalar giving the stationary standard
 deviation of state effects over time. \code{lambda} and \code{nu_state} cannot vary
 independently. If only one is specified, the other is adjusted automatically
 to preserve a constant total temporal variance.}
 
-\item{rho}{A numeric scalar giving temporal persistence in \eqn{(-1, 1)}.}
+\item{rho}{Numeric scalar giving temporal persistence in \eqn{(-1, 1)}.}
 
-\item{p}{A numeric scalar in \eqn{(0, 1]} giving the probability that a state receives
+\item{p}{Numeric scalar in \eqn{(0, 1]} giving the probability that a state receives
 an innovation in a given time period. Values near one produce frequent
 incremental changes; near zero produce rarer, larger changes.}
 
-\item{lambda}{A numeric scalar in \eqn{[0, 1]} giving the proportion of temporal variance
+\item{lambda}{Numeric scalar in \eqn{[0, 1]} giving the proportion of temporal variance
 attributable to a national trend.}
 
-\item{pi_bar}{A numeric scalar in \eqn{(0, 1)} giving the population-average probability
+\item{pi_bar}{Numeric scalar in \eqn{(0, 1)} giving the population-average probability
 that the binary outcome equals one.}
 
-\item{sigma_state}{A nonnegative numeric scalar giving the standard deviation of
+\item{sigma_state}{Nonnegative numeric scalar giving the standard deviation of
 stable state effects.}
 
-\item{cv_h}{A nonnegative numeric scalar giving the coefficient of variation in
+\item{cv_h}{Nonnegative numeric scalar giving the coefficient of variation in
 state innovations.}
 
-\item{T}{An integer scalar giving the number of periods. Must be at least 2. When
+\item{T}{Integer scalar giving the number of periods. Must be at least 2. When
 \code{T = 2}, realized values of \code{rho}, \code{p}, and \code{cv_h} may be unstable.}
 
-\item{sample_sizes}{A positive integer scalar or a positive integer vector of
+\item{sample_sizes}{Positive integer scalar or a positive integer vector of
 length \code{T} giving the sample size in each period. Supply one value to use the
 same size in every period. When a vector is supplied and \code{T} is omitted, its
 length determines \code{T}.}
 
-\item{replicates}{A positive integer scalar giving the number of independent
+\item{replicates}{Positive integer scalar giving the number of independent
 repeated samples drawn from the same population.}
 
-\item{population}{A data frame containing a cell-level population, or \code{NULL} to
+\item{population}{Data frame containing a cell-level population, or \code{NULL} to
 construct one from Census data using \code{\link[=buildPoststrat]{buildPoststrat()}}. Each row must
 identify a geographic unit and demographic cell and provide its population
 count. Counts determine both state sample shares and demographic composition.}
 
-\item{demographics}{A character vector naming the demographic columns in
+\item{demographics}{Character vector naming the demographic columns in
 population, or the dimensions to request from \code{\link[=buildPoststrat]{buildPoststrat()}}. A manual
 population may use arbitrary demographic column names.}
 
-\item{unit}{A character scalar naming the geographic-unit column in a manual
+\item{unit}{Character scalar naming the geographic-unit column in a manual
 population.}
 
-\item{population_count}{A character scalar naming the population-count column
+\item{population_count}{Character scalar naming the population-count column
 in a manual population.}
 
-\item{predictor}{A character scalar naming a numeric unit-level predictor in
+\item{predictor}{Character scalar naming a numeric unit-level predictor in
 a manual population. When \code{NULL}, any units with U.S. state abbreviations are
 assigned presidential vote predictor values. Otherwise, unit-level predictor
 is set to zero.}
@@ -95,14 +95,13 @@ directory returned by \code{\link[tools:R_user_dir]{tools::R_user_dir()}}.}
 \item{refresh}{Logical. Download fresh copies even when cached files are
 available.}
 
-\item{seed}{An integer scalar giving the random seed governing the generation of the
+\item{seed}{Integer scalar giving the random seed governing the generation of the
 population and repeated samples.}
 }
 \value{
-A list containing \code{simulation}, \code{parameter}, \code{design}, \code{data}, and \code{poststrat}.
-The first element of \code{data} contains a grouped-binomial survey, exact
-state-period \code{pop_truth}, realized \code{latent_par}, and its design row. \code{poststrat}
-contains population cells.
+A list containing \code{design}, \code{data}, and \code{poststrat}. The first element of
+\code{data} contains a grouped-binomial survey, exact state-period \code{pop_truth},
+realized \code{latent_par}, and its design row. \code{poststrat} contains population cells.
 }
 \description{
 Generates repeated cross-sectional binary data under specified temporal,

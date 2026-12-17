@@ -10,6 +10,239 @@
   stats::weighted.mean(x[valid], weight[valid])
 }
 
+#calculate one complete set of diagnostic parameters from the supplied respondent data
+
+.diagnose.once <- function(data, outcome, time, unit, groups, predictors, weight) {
+  estimate <- .estimate.outcome(data, outcome, time, unit, groups, predictors,
+                                weight, trim = 0.001)
+
+  if (!is.finite(estimate$rho) || abs(estimate$rho) >= 1) {
+    stop("Temporal persistence could not be estimated. Verify that units are observed in consecutive periods and that their outcomes vary over time.",
+         call. = FALSE)
+  }
+
+  parameters <- .summarise.outcome(estimate)
+  sample_sizes <- tabulate(estimate$data$.period_id,
+                           nbins = length(estimate$period_values))
+  sample_sizes <- stats::setNames(sample_sizes,
+                                  as.character(estimate$period_values))
+
+  c(as.list(parameters[1, , drop = TRUE]), list(sample_sizes = sample_sizes))
+}
+
+#validate the requested resampling design and collect complete analysis rows
+
+.prepare.bootstrap <- function(data, outcome, time, unit, groups, predictors,
+                               weight, reps, resample, cluster, strata,
+                               cluster_across_time, conf, seed) {
+  resample <- match.arg(resample, c("unit_period", "period", "unit",
+                                    "unstratified", "cluster"))
+
+  if (!is.numeric(reps) || length(reps) != 1 || !is.finite(reps) ||
+      reps < 2 || reps != as.integer(reps)) {
+    stop("`reps` must be one integer greater than or equal to two.",
+         call. = FALSE)
+  }
+
+  if (!is.numeric(conf) || length(conf) != 1 || !is.finite(conf) ||
+      conf <= 0 || conf >= 1) {
+    stop("`conf` must be one number strictly between zero and one.",
+         call. = FALSE)
+  }
+
+  if (!is.logical(cluster_across_time) || length(cluster_across_time) != 1 ||
+      is.na(cluster_across_time)) {
+    stop("`cluster_across_time` must be either `TRUE` or `FALSE`.",
+         call. = FALSE)
+  }
+
+  cluster_resample <- resample == "cluster"
+
+  if (cluster_resample && (is.null(cluster) || length(cluster) != 1)) {
+    stop("`cluster` must name one primary-sampling-unit column when `resample = \"cluster\"`.",
+         call. = FALSE)
+  }
+
+  if (!cluster_resample && (!is.null(cluster) || length(strata) > 0 ||
+                            cluster_across_time)) {
+    stop("`cluster`, `strata`, and `cluster_across_time` apply only to cluster resampling.",
+         call. = FALSE)
+  }
+
+  if (cluster_across_time && time %in% strata) {
+    stop("Do not include the time column in `strata` when `cluster_across_time = TRUE`; clusters must be resampled across their complete observed histories.",
+         call. = FALSE)
+  }
+
+  if (!is.null(seed) && (!is.numeric(seed) || length(seed) != 1 ||
+                         !is.finite(seed) || seed != as.integer(seed))) {
+    stop("`seed` must be `NULL` or one integer.", call. = FALSE)
+  }
+
+  analysis_columns <- unique(c(outcome, time, unit, groups, predictors, weight))
+  design_columns <- unique(c(cluster, strata))
+  missing_columns <- setdiff(c(analysis_columns, design_columns), names(data))
+
+  if (length(missing_columns) > 0) {
+    stop("Columns not found in `data`: ", paste(missing_columns, collapse = ", "),
+         call. = FALSE)
+  }
+
+  complete <- stats::complete.cases(data[, analysis_columns, drop = FALSE])
+
+  if (!is.null(weight)) {
+    complete <- complete & is.finite(data[[weight]]) & data[[weight]] > 0
+  }
+
+  boot_data <- data[complete, , drop = FALSE]
+
+  if (nrow(boot_data) == 0) {
+    stop("No complete observations are available for bootstrapping.",
+         call. = FALSE)
+  }
+
+  if (cluster_resample &&
+      any(!stats::complete.cases(boot_data[, design_columns, drop = FALSE]))) {
+    stop("The cluster and sampling-stratum columns must be observed for every respondent used in the analysis.",
+         call. = FALSE)
+  }
+
+  if (cluster_resample) {
+    .check.bootstrap.clusters(boot_data, time, cluster, strata,
+                              cluster_across_time)
+  }
+
+  list(data = boot_data,
+       reps = as.integer(reps),
+       resample = resample,
+       cluster = cluster,
+       strata = strata,
+       cluster_across_time = cluster_across_time,
+       conf = conf,
+       seed = seed)
+}
+
+#rerun the full diagnostic procedure across bootstrap samples and summarize its sampling distribution
+
+.bootstrap.diagnostics <- function(data, estimate, outcome, time, unit, groups,
+                                   predictors, weight, reps, resample, cluster,
+                                   strata, cluster_across_time, conf, seed) {
+  design <- .prepare.bootstrap(data, outcome, time, unit, groups, predictors,
+                               weight, reps, resample, cluster, strata,
+                               cluster_across_time, conf, seed)
+
+  if (!is.null(design$seed)) {
+    set.seed(as.integer(design$seed))
+  }
+
+  parameter_names <- c("pi_bar", "rho", "nu_beta", "nu_state", "nu_group",
+                       "lambda", "sigma_state", "p", "cv_h")
+
+  draws <- purrr::map_dfr(seq_len(design$reps), function(replicate) {
+    sampled_data <- if (design$resample == "unit_period") {
+      .bootstrap.respondents(design$data, c(time, unit))
+    } else if (design$resample == "period") {
+      .bootstrap.respondents(design$data, time)
+    } else if (design$resample == "unit") {
+      .bootstrap.respondents(design$data, unit)
+    } else if (design$resample == "unstratified") {
+      .bootstrap.respondents(design$data, character())
+    } else {
+      .bootstrap.clusters(design$data, time, design$cluster, design$strata,
+                          design$cluster_across_time)
+    }
+
+    result <- .diagnose.once(sampled_data, outcome, time, unit, groups,
+                             predictors, weight)
+
+    tibble::as_tibble(result[parameter_names]) |>
+      dplyr::mutate(replicate = replicate, .before = 1)
+  })
+
+  alpha <- (1 - design$conf)/2
+  estimate_values <- unlist(estimate[parameter_names], use.names = TRUE)
+
+  summary <- tidyr::pivot_longer(draws, cols = -"replicate",
+                                 names_to = "parameter", values_to = "value") |>
+    dplyr::group_by(.data$parameter) |>
+    dplyr::summarise(boot_mean = mean(.data$value),
+                     se = stats::sd(.data$value),
+                     lower = stats::quantile(.data$value, alpha, names = FALSE),
+                     upper = stats::quantile(.data$value, 1 - alpha,
+                                             names = FALSE),
+                     .groups = "drop") |>
+    dplyr::mutate(estimate = estimate_values[.data$parameter],
+                  bias = .data$boot_mean - .data$estimate,
+                  .before = "boot_mean") |>
+    dplyr::arrange(match(.data$parameter, parameter_names))
+
+  list(summary = summary,
+       draws = draws,
+       design = design[names(design) != "data"])
+}
+
+#resample respondents with replacement while preserving the requested design strata
+
+.bootstrap.respondents <- function(data, strata) {
+  rows <- .split.bootstrap.rows(data, strata)
+  sampled_rows <- unlist(lapply(rows, function(index) {
+    sample(index, length(index), replace = TRUE)
+  }), use.names = FALSE)
+
+  data[sampled_rows, , drop = FALSE]
+}
+
+#split row indices using one or more observed sampling-stratum variables
+
+.split.bootstrap.rows <- function(data, strata) {
+  if (length(strata) == 0) {
+    return(list(seq_len(nrow(data))))
+  }
+
+  key <- do.call(interaction,
+                 c(lapply(data[strata], as.character),
+                   list(drop = TRUE, lex.order = TRUE)))
+  split(seq_len(nrow(data)), key, drop = TRUE)
+}
+
+#check whether each cluster bootstrap stratum contains enough primary sampling units to contribute sampling variance
+
+.check.bootstrap.clusters <- function(data, time, cluster, strata,
+                                      cluster_across_time) {
+  bootstrap_strata <- if (cluster_across_time) strata else unique(c(time, strata))
+  stratum_rows <- .split.bootstrap.rows(data, bootstrap_strata)
+  cluster_counts <- vapply(stratum_rows, function(index) {
+    dplyr::n_distinct(data[[cluster]][index])
+  }, integer(1))
+
+  if (any(cluster_counts < 2)) {
+    warning(sum(cluster_counts < 2),
+            " bootstrap stratum or strata contain only one primary sampling unit and cannot contribute cluster-selection variance.",
+            call. = FALSE)
+  }
+}
+
+#resample primary sampling units within survey strata while retaining their respondents as empirical blocks
+
+.bootstrap.clusters <- function(data, time, cluster, strata,
+                                cluster_across_time) {
+  bootstrap_strata <- if (cluster_across_time) strata else unique(c(time, strata))
+  stratum_rows <- .split.bootstrap.rows(data, bootstrap_strata)
+
+  sampled_rows <- unlist(lapply(stratum_rows, function(index) {
+    cluster_rows <- split(index, as.character(data[[cluster]][index]),
+                          drop = TRUE)
+    selected_clusters <- sample(seq_along(cluster_rows), length(cluster_rows),
+                                replace = TRUE)
+
+    unlist(lapply(selected_clusters, function(selected_cluster) {
+      cluster_rows[[selected_cluster]]
+    }), use.names = FALSE)
+  }), use.names = FALSE)
+
+  data[sampled_rows, , drop = FALSE]
+}
+
 #recover the omitted sum-to-zero coefficient and return every level of one grouping variable
 
 .extract.group.effects <- function(fit, data, group, group_label) {

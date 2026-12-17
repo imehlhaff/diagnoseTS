@@ -11,11 +11,19 @@ diagnoseTS(
   unit,
   groups = NULL,
   predictors = NULL,
-  weight = NULL
+  weight = NULL,
+  bootstrap = FALSE,
+  reps = 1000,
+  resample = c("unit_period", "period", "unit", "unstratified", "cluster"),
+  cluster = NULL,
+  strata = NULL,
+  cluster_across_time = FALSE,
+  conf = 0.95,
+  seed = NULL
 )
 }
 \arguments{
-\item{data}{A data frame containing individual binary responses.}
+\item{data}{Data frame containing individual binary responses.}
 
 \item{outcome}{Character string naming the binary outcome column.}
 
@@ -33,6 +41,37 @@ The default uses no unit-level predictors.}
 
 \item{weight}{Optional character string naming a sampling-weight
 column.}
+
+\item{bootstrap}{Logical scalar indicating whether to estimate uncertainty
+by bootstrapping the complete diagnostic procedure.}
+
+\item{reps}{Integer scalar giving the number of bootstrap replicates.}
+
+\item{resample}{Character string selecting \code{"unit_period"}, \code{"period"},
+\code{"unit"}, \code{"unstratified"}, or \code{"cluster"}. \code{"unit_period"} resamples
+respondents within each unit-period combination. \code{"period"} preserves each
+period's total sample size while allowing unit sample sizes to vary.
+\code{"unit"} preserves each geographic unit's total sample size while allowing
+period sample sizes to vary. \code{"unstratified"} preserves only the overall
+sample size. \code{"cluster"} resamples entire primary sampling units while
+retaining their observed respondents as a block.}
+
+\item{cluster}{Optional character string naming the primary-sampling-unit
+column. It is required for cluster resampling.}
+
+\item{strata}{Optional character vector naming the survey-design strata
+within which primary sampling units should be resampled. The period column
+is added automatically unless \code{cluster_across_time = TRUE}.}
+
+\item{cluster_across_time}{Logical scalar indicating whether the same sampled
+clusters persist across periods. If \code{FALSE}, clusters are resampled
+independently within each period. If \code{TRUE}, each selected cluster carries
+all of its observed periods into the bootstrap replicate.}
+
+\item{conf}{Numeric scalar between zero and one giving the confidence level
+for percentile intervals.}
+
+\item{seed}{Optional integer scalar used to reproduce the bootstrap draws.}
 }
 \value{
 A named list containing \code{first_period}, \code{last_period}, \code{T},
@@ -40,7 +79,11 @@ A named list containing \code{first_period}, \code{last_period}, \code{T},
 \code{sigma_state}, \code{p}, and \code{cv_h}. It also contains \code{sample_sizes}, a numeric
 vector whose names are the observed periods. \code{nu_beta} and \code{nu_group} are
 the stationary standard deviations of the period intercept and demographic
-group effects, respectively.
+group effects, respectively. When \code{bootstrap = TRUE}, the list additionally
+contains \code{bootstrap}, whose \code{summary} element reports the bootstrap mean,
+estimated bias, standard error, and percentile interval for every
+stochastic diagnostic; \code{draws} contains every replicate; and \code{design}
+records the resampling settings.
 }
 \description{
 Fits a separate logistic regression in each period, uses
@@ -70,6 +113,52 @@ variation across units in their temporal innovation scales;
 \item period-specific sample sizes (\code{sample_sizes}), the number of
 complete observations used in each period's auxiliary regression.
 }
+
+Every bootstrap replicate refits the period-specific logistic regressions
+before reconstructing the unit residual series. The default
+\code{"unit_period"} procedure treats the observed units and periods as fixed and
+conditions on their realized sample sizes. The \code{"period"} procedure is
+appropriate when respondents are sampled independently within each wave and
+geographic sample sizes are allowed to vary, including the possibility that
+sparsely sampled units are absent from individual replicates.
+
+The \code{"unit_period"}, \code{"period"}, \code{"unit"}, and \code{"unstratified"} procedures
+differ only in which respondent sample sizes are treated as fixed.
+\code{"unit_period"} fixes every unit-period sample size. \code{"period"} permits
+sparsely sampled units to disappear from particular replicates, whereas
+\code{"unit"} permits sparsely sampled periods to disappear within particular
+units. \code{"unstratified"} permits both period and unit sample sizes to vary.
+The appropriate choice depends on which allocations the original sampling
+design fixed.
+
+The \code{"cluster"} procedure corresponds to surveys that first sample primary
+sampling units such as localities, neighborhoods, or schools. It keeps the
+observed respondents within each selected primary sampling unit together as
+one empirical block and captures uncertainty about which primary sampling
+units were selected. This is the appropriate available procedure for the
+cluster-sampled polling problem studied by Auslen (2024) when PSU and
+sampling-stratum identifiers are available. Surveys requiring replication
+of additional sampling stages should instead use design-based replicate
+weights or specialized survey software.
+
+By default, the cluster procedures resample primary sampling units
+independently within each period and the sampling strata supplied through
+\code{strata}. Set \code{cluster_across_time = TRUE} only when primary sampling units
+persist across periods. In that case, a selected primary sampling unit brings
+its complete observed temporal history into the replicate. Thus,
+\code{cluster_across_time} determines whether cluster selection is independent
+across periods or persistent over time.
+
+Clustered surveys should use their actual sampling strata and primary
+sampling units whenever those variables are available. The cluster
+procedures retain the original survey weights; they do not reconstruct
+design-based replicate weights for unequal-probability or more complex
+survey designs.
+
+Time periods themselves are never resampled because their ordering defines
+the adjacent-period transitions used to estimate temporal persistence. The
+function likewise does not resample geographic units as though they were
+drawn from a hypothetical population of units.
 }
 \examples{
 set.seed(123)
@@ -82,4 +171,13 @@ example_data <- tidyr::crossing(year = 1:5, state = letters[1:4], person = 1:30)
 diagnoseTS(example_data, outcome = "y", time = "year", unit = "state",
            groups = "group", predictors = "x")
 
+diagnoseTS(example_data, outcome = "y", time = "year", unit = "state",
+           groups = "group", predictors = "x", bootstrap = TRUE,
+           reps = 5, seed = 123)
+
+}
+\references{
+Auslen, Michael. 2024. "Improving Subnational Opinion Estimation from
+Cluster-Sampled Polls." \emph{State Politics & Policy Quarterly} 24(4): 447-467.
+\doi{10.1017/spq.2024.16}.
 }
