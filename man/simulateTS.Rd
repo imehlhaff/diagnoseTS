@@ -7,6 +7,9 @@
 simulateTS(
   nu_unit = 0.2,
   rho = 0.5,
+  rho_beta = rho,
+  rho_group = rho,
+  rho_gamma = rho,
   p = 0.5,
   lambda = 0.5,
   pi_bar = 0.5,
@@ -38,7 +41,18 @@ determine the variance of the over-time innovations. If only \code{lambda} is
 specified, total temporal variance is reallocated between
 the aggregate and unit components. Otherwise, \code{nu_unit} is used as given and the aggregate temporal scale is derived for the given \code{lambda}. \code{lambda = 1} therefore requires \code{nu_unit = 0}.}
 
-\item{rho}{Numeric scalar giving temporal persistence in \eqn{(-1, 1)}.}
+\item{rho}{Numeric scalar giving temporal persistence of unit effects in
+\eqn{(-1, 1)}. Also the default persistence for the aggregate, group, and
+predictor-coefficient paths.}
+
+\item{rho_beta}{Numeric scalar in \eqn{(-1, 1)} giving temporal
+persistence of the aggregate intercept path. Defaults to \code{rho}.}
+
+\item{rho_group}{Numeric scalar in \eqn{(-1, 1)} giving temporal
+persistence of the dynamic group effects. Defaults to \code{rho}.}
+
+\item{rho_gamma}{Numeric scalar in \eqn{(-1, 1)} giving temporal
+persistence of the predictor-coefficient paths. Defaults to \code{rho}.}
 
 \item{p}{Numeric scalar in \eqn{(0, 1]} giving the probability that a unit receives
 an innovation in a given time period. Values near one produce frequent
@@ -64,8 +78,8 @@ categorical predictor, named \code{"predictor:level"}. These are also the names
 returned by \code{\link[=diagnoseTS]{diagnoseTS()}}.}
 
 \item{nu_gamma}{Nonnegative numeric stationary standard deviation of each
-coefficient's AR(1) path around its value in \code{gamma}, using the same \code{rho}
-as the other temporal components. Supply one value for every coefficient or
+coefficient's AR(1) path around its value in \code{gamma}, with persistence
+\code{rho_gamma}. Supply one value for every coefficient or
 a named vector matching \code{gamma}. The default \code{0} holds coefficients constant.}
 
 \item{nu_group}{Nonnegative numeric scalar giving the stationary standard

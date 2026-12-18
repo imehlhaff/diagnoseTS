@@ -15,7 +15,15 @@
 #'   determine the variance of the over-time innovations. If only `lambda` is
 #'   specified, total temporal variance is reallocated between
 #'   the aggregate and unit components. Otherwise, `nu_unit` is used as given and the aggregate temporal scale is derived for the given `lambda`. `lambda = 1` therefore requires `nu_unit = 0`.
-#' @param rho Numeric scalar giving temporal persistence in \eqn{(-1, 1)}.
+#' @param rho Numeric scalar giving temporal persistence of unit effects in
+#'   \eqn{(-1, 1)}. Also the default persistence for the aggregate, group, and
+#'   predictor-coefficient paths.
+#' @param rho_beta Numeric scalar in \eqn{(-1, 1)} giving temporal
+#'   persistence of the aggregate intercept path. Defaults to `rho`.
+#' @param rho_group Numeric scalar in \eqn{(-1, 1)} giving temporal
+#'   persistence of the dynamic group effects. Defaults to `rho`.
+#' @param rho_gamma Numeric scalar in \eqn{(-1, 1)} giving temporal
+#'   persistence of the predictor-coefficient paths. Defaults to `rho`.
 #' @param p Numeric scalar in \eqn{(0, 1]} giving the probability that a unit receives
 #'   an innovation in a given time period. Values near one produce frequent
 #'   incremental changes; near zero produce rarer, larger changes.
@@ -34,8 +42,8 @@
 #'   categorical predictor, named `"predictor:level"`. These are also the names
 #'   returned by [diagnoseTS()]. 
 #' @param nu_gamma Nonnegative numeric stationary standard deviation of each
-#'   coefficient's AR(1) path around its value in `gamma`, using the same `rho`
-#'   as the other temporal components. Supply one value for every coefficient or
+#'   coefficient's AR(1) path around its value in `gamma`, with persistence
+#'   `rho_gamma`. Supply one value for every coefficient or
 #'   a named vector matching `gamma`. The default `0` holds coefficients constant.
 #' @param nu_group Nonnegative numeric scalar giving the stationary standard
 #'   deviation of the dynamic group effects.
@@ -106,7 +114,8 @@
 #'
 #' @export
 
-simulateTS <- function(nu_unit = 0.2, rho = 0.5, p = 0.5, lambda = 0.5,
+simulateTS <- function(nu_unit = 0.2, rho = 0.5, rho_beta = rho,
+                       rho_group = rho, rho_gamma = rho, p = 0.5, lambda = 0.5,
                        pi_bar = 0.5, sigma_unit = 0.1, cv_h = 0.5,
                        gamma = 0.1, nu_gamma = 0, nu_group = 0.1, T = 10,
                        sample_sizes = 2000, replicates = 100,
@@ -126,8 +135,9 @@ simulateTS <- function(nu_unit = 0.2, rho = 0.5, p = 0.5, lambda = 0.5,
     T <- length(sample_sizes)
   }
 
-  .check.sim.parameters(nu_unit, rho, p, lambda, pi_bar, sigma_unit, cv_h,
-                        nu_group, T, sample_sizes, replicates, seed)
+  .check.sim.parameters(nu_unit, rho, rho_beta, rho_group, rho_gamma, p,
+                        lambda, pi_bar, sigma_unit, cv_h, nu_group, T,
+                        sample_sizes, replicates, seed)
 
   if (!is.logical(standardize) || length(standardize) != 1 ||
       is.na(standardize)) {
@@ -163,7 +173,9 @@ simulateTS <- function(nu_unit = 0.2, rho = 0.5, p = 0.5, lambda = 0.5,
   predictors <- if (is.null(predictor)) "pres" else predictor
   coefficients <- .sim.coefficients(gamma, nu_gamma, poststrat, predictors)
 
-  parameters <- list(nu_unit = nu_unit, nu_beta = nu_beta, rho = rho, p = p,
+  parameters <- list(nu_unit = nu_unit, nu_beta = nu_beta, rho = rho,
+                     rho_beta = rho_beta, rho_group = rho_group,
+                     rho_gamma = rho_gamma, p = p,
                      lambda = lambda, pi_bar = pi_bar, sigma_unit = sigma_unit,
                      cv_h = cv_h, T = as.integer(T), sample_sizes = sample_sizes,
                      replicates = as.integer(replicates), beta_0 = 0,
@@ -177,7 +189,9 @@ simulateTS <- function(nu_unit = 0.2, rho = 0.5, p = 0.5, lambda = 0.5,
 
   design <- tibble::tibble(point = 1L, value = NA_real_, cond_id = 1L,
                            nu_unit = nu_unit, nu_beta = nu_beta,
-                           rho_dgp = rho, p = p, lambda = lambda,
+                           rho_dgp = rho, rho_beta = rho_beta,
+                           rho_group = rho_group, rho_gamma = rho_gamma,
+                           p = p, lambda = lambda,
                            pi_bar = pi_bar, sigma_unit = sigma_unit,
                            cv_h = cv_h,
                            nu_gamma = list(stats::setNames(coefficients$nu_gamma,

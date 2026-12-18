@@ -110,7 +110,10 @@ empirical characteristics of the time series:
 \item unit temporal variation (\code{nu_unit}), the stationary standard
 deviation of residual unit effects over time;
 \item temporal persistence (\code{rho}), the extent to which residual
-unit differences carry forward between adjacent periods;
+unit differences carry forward between adjacent periods, along with the
+corresponding persistence of the period intercept (\code{rho_beta}), the
+dynamic group effects (\code{rho_group}), and the predictor coefficients
+(\code{rho_gamma});
 \item shock prevalence (\code{p}), where higher values indicate frequent
 incremental changes and lower values indicate rarer, more abrupt
 changes;
@@ -136,6 +139,18 @@ Unit temporal variation (\code{nu_unit}), temporal persistence (\code{rho}), and
 stable unit heterogeneity (\code{sigma_unit}) are estimated jointly by maximum
 likelihood. \code{rho} is bounded at \eqn{\pm 0.99}. When T is small or \code{rho} is large, bootstrap intervals
 will widen to reflect uncertainty about the decomposition between stable and persistent components.
+Observed unit proportions receive the Haldane-Anscombe continuity
+correction to avoid infinite logits (Haldane 1956; Anscombe 1956).
+
+The aggregate, group, and predictor components each receive their own
+persistence, estimated by a no-intercept AR(1) regression on the component's
+mean-centered series: the period intercept (\code{rho_beta}), the group effects
+pooled across all levels (\code{rho_group}), and the predictor coefficients
+pooled across all entries (\code{rho_gamma}). Each is bounded at \eqn{\pm 0.99}
+and converts that component's series to its stationary standard deviation
+(\code{nu_beta}, \code{nu_group}, \code{nu_gamma}). \code{rho_group} is \code{NA} when
+\code{groups = NULL}, and \code{rho_gamma} is \code{NA} when \code{predictors = NULL}. These
+persistences can be passed to the matching arguments of \code{\link[=simulateTS]{simulateTS()}}.
 
 Shock prevalence (\code{p}) and volatility heterogeneity (\code{cv_h}) are calculated
 from fourth moments of the unit innovations. When T is small, moment
@@ -205,7 +220,14 @@ diagnoseTS(example_data, outcome = "y", time = "period", unit = "unit",
 
 }
 \references{
+Anscombe, F. J. 1956. "On Estimating Binomial Response Relations."
+\emph{Biometrika} 43(3-4): 461-464. \doi{10.1093/biomet/43.3-4.461}.
+
 Auslen, Michael. 2024. "Improving Subnational Opinion Estimation from
 Cluster-Sampled Polls." \emph{State Politics & Policy Quarterly} 24(4): 447-467.
 \doi{10.1017/spq.2024.16}.
+
+Haldane, J. B. S. 1956. "The Estimation and Significance of the Logarithm
+of a Ratio of Frequencies." \emph{Annals of Human Genetics} 20(4): 309-311.
+\doi{10.1111/j.1469-1809.1955.tb01285.x}.
 }

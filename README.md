@@ -89,7 +89,7 @@ Unit-level predictors may be numeric or categorical. Numeric predictors are cent
 The named elements of `diagnostics` use the following shorthand notation to identify parameter values:
 
 1. unit temporal variation (`nu_unit`), the stationary standard deviation of residual unit effects over time;
-2. temporal persistence (`rho`), the extent to which residual unit differences carry forward between adjacent periods;
+2. temporal persistence (`rho`), the extent to which residual unit differences carry forward between adjacent periods, along with the corresponding persistence of the period intercept (`rho_beta`), the dynamic group effects (`rho_group`), and the predictor coefficients (`rho_gamma`);
 3. shock prevalence (`p`), where higher values indicate frequent incremental changes and lower values indicate rarer, more abrupt changes;
 4. aggregate variance share (`lambda`), the proportion of temporal variance attributable to changes in the period intercept shared by all units;
 5. average outcome prevalence (`pi_bar`), the weighted proportion of observations for which the outcome equals one;
@@ -102,7 +102,7 @@ The named elements of `diagnostics` use the following shorthand notation to iden
 
 The output also reports the first and last observed periods, the number of units, and two additional temporal scales. `nu_beta` is the stationary standard deviation of the period intercept, while `nu_group` is the stationary standard deviation of the group effects.
 
-`nu_unit`, `rho`, and `sigma_unit` are estimated jointly by maximum likelihood. `rho` is bounded at ±0.99 and is also used for `p` and `cv_h`. `nu_beta`, `nu_group`, and `nu_gamma` are each converted to the stationary scale with the persistence of their own series. When T is small or `rho` is large, bootstrap intervals widen to reflect uncertainty about the decomposition between stable and persistent components.
+`nu_unit`, `rho`, and `sigma_unit` are estimated jointly by maximum likelihood. `rho` is bounded at ±0.99 and is also used for `p` and `cv_h`. The period intercept, group effects, and predictor coefficients each receive their own persistence (`rho_beta`, `rho_group`, `rho_gamma`), estimated from the component's mean-centered series and bounded at ±0.99, which converts `nu_beta`, `nu_group`, and `nu_gamma` to the stationary scale. `rho_group` is `NA` without groups and `rho_gamma` is `NA` without predictors. When T is small or `rho` is large, bootstrap intervals widen to reflect uncertainty about the decomposition between stable and persistent components. Observed unit proportions receive the Haldane-Anscombe continuity correction to avoid infinite logits.
 
 ### Estimating Diagnostic Uncertainty
 
@@ -153,7 +153,7 @@ This procedure addresses the central problem in Auslen's cluster-sampled polling
 
 ### Generating New Benchmark Series
 
-The simulated benchmark datasets retrieved by `getSim()` provide the benefit of comparability across proposed models and continuity in research agendas. But researchers may wish to generate custom benchmarks that adhere to certain features. `simulateTS()` generates repeated-cross-sectional binary time series using the same data-generating process as the simulated benchmarks. Its main arguments correspond directly to the features returned by `diagnoseTS()`: `nu_unit`, `rho`, `p`, `lambda`, `pi_bar`, `sigma_unit`, `cv_h`, `gamma`, `nu_gamma`, `T`, and `sample_sizes`. Defaults use simple midpoint values rather than the paper's empirical calibration.
+The simulated benchmark datasets retrieved by `getSim()` provide the benefit of comparability across proposed models and continuity in research agendas. But researchers may wish to generate custom benchmarks that adhere to certain features. `simulateTS()` generates repeated-cross-sectional binary time series using the same data-generating process as the simulated benchmarks. Its main arguments correspond directly to the features returned by `diagnoseTS()`: `nu_unit`, `rho`, `rho_beta`, `rho_group`, `rho_gamma`, `p`, `lambda`, `pi_bar`, `sigma_unit`, `cv_h`, `gamma`, `nu_gamma`, `T`, and `sample_sizes`. `rho` governs the unit paths; `rho_beta`, `rho_group`, and `rho_gamma` govern the aggregate intercept, group, and predictor-coefficient paths and default to `rho`. Defaults use simple midpoint values rather than the paper's empirical calibration.
 
 When no population is supplied, `simulateTS()` uses the 2012--2016 ACS five-year sample, which is identical to the population used in the benchmarks retrieved by `getSim()`:
 

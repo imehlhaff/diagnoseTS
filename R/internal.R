@@ -237,8 +237,10 @@
   restore_seed <- .set.seed.locally(design$seed)
   on.exit(restore_seed(), add = TRUE)
 
-  parameter_names <- c("pi_bar", "rho", "nu_beta", "nu_unit", "nu_group",
-                       "lambda", "sigma_unit", "p", "cv_h")
+  #component persistences that are undefined for a design (rho_group without groups, rho_gamma without predictors) are NA in every draw
+  parameter_names <- c("pi_bar", "rho", "rho_beta", "rho_group", "rho_gamma",
+                       "nu_beta", "nu_unit", "nu_group", "lambda",
+                       "sigma_unit", "p", "cv_h")
 
   #spread predictor coefs into one value per coefficient, returns NA when a replicate is missing a level 
   entries <- names(estimate$gamma)
@@ -634,12 +636,6 @@
   pmin(pmax(rho, -0.99), 0.99)
 }
 
-#convert a component's mean-centered series to its stationary standard deviation using its own persistence
-
-.component.sd <- function(current, lagged) {
-  .stationary.sd(current, lagged, .estimate.persistence(current, lagged))
-}
-
 #assemble all intermediate series required to calculate the diagnostic parameters for one outcome
 
 .estimate.outcome <- function(data, outcome, time, unit, groups, predictors,
@@ -796,14 +792,20 @@
   }
 
   #national and group scales each use their own persistence, pooled across group levels for the group component
-  nu_beta <- .component.sd(period_effects$beta_0, period_effects$beta_0_lag)
-  nu_group <- .component.sd(group_effects$dynamic_effect,
-                            group_effects$dynamic_effect_lag)
+  rho_beta <- .estimate.persistence(period_effects$beta_0,
+                                    period_effects$beta_0_lag)
+  rho_group <- .estimate.persistence(group_effects$dynamic_effect,
+                                     group_effects$dynamic_effect_lag)
+  nu_beta <- .stationary.sd(period_effects$beta_0, period_effects$beta_0_lag,
+                            rho_beta)
+  nu_group <- .stationary.sd(group_effects$dynamic_effect,
+                             group_effects$dynamic_effect_lag, rho_group)
 
   #average each predictor coefficient over the periods in which it is defined, then measure its movement around that average with one persistence pooled across all coefficients
   entries <- estimate$predictor_entries
   gamma <- stats::setNames(rep(NA_real_, NROW(entries)), entries$entry)
   nu_gamma <- gamma
+  rho_gamma <- NA_real_
 
   if (NROW(entries) > 0) {
     predictor_effects <- dplyr::filter(estimate$predictor_effects,
@@ -846,6 +848,9 @@
                  pi_bar = .weighted.mean(estimate$data$.outcome,
                                          estimate$data$.weight),
                  rho = estimate$rho,
+                 rho_beta = rho_beta,
+                 rho_group = rho_group,
+                 rho_gamma = rho_gamma,
                  nu_beta = nu_beta,
                  nu_unit = nu_unit,
                  nu_group = nu_group,
@@ -1002,12 +1007,15 @@
 
 #validate the nine public simulation features, the group temporal scale, and the additional replication settings
 
-.check.sim.parameters <- function(nu_unit, rho, p, lambda, pi_bar,
+.check.sim.parameters <- function(nu_unit, rho, rho_beta, rho_group,
+                                  rho_gamma, p, lambda, pi_bar,
                                   sigma_unit, cv_h, nu_group, T, sample_sizes,
                                   replicates, seed) {
-  scalar <- list(nu_unit = nu_unit, rho = rho, p = p, lambda = lambda,
-                 pi_bar = pi_bar, sigma_unit = sigma_unit, cv_h = cv_h,
-                 nu_group = nu_group, T = T, replicates = replicates)
+  scalar <- list(nu_unit = nu_unit, rho = rho, rho_beta = rho_beta,
+                 rho_group = rho_group, rho_gamma = rho_gamma, p = p,
+                 lambda = lambda, pi_bar = pi_bar, sigma_unit = sigma_unit,
+                 cv_h = cv_h, nu_group = nu_group, T = T,
+                 replicates = replicates)
 
   invalid <- vapply(scalar, function(x) {
     !is.numeric(x) || length(x) != 1 || !is.finite(x)
@@ -1023,8 +1031,13 @@
          call. = FALSE)
   }
 
-  if (rho <= -1 || rho >= 1) {
-    stop("rho must be between -1 and 1.", call. = FALSE)
+  persistence <- c(rho = rho, rho_beta = rho_beta, rho_group = rho_group,
+                   rho_gamma = rho_gamma)
+  outside <- persistence <= -1 | persistence >= 1
+
+  if (any(outside)) {
+    stop(paste(names(persistence)[outside], collapse = ", "),
+         " must be between -1 and 1.", call. = FALSE)
   }
 
   if (p <= 0 || p > 1) {
@@ -1463,7 +1476,7 @@
                                component = "scale")
 
   beta_path <- .sim.ar1("beta_0", T, parameters$beta_0,
-                        parameters$nu_beta, parameters$rho, "beta_0")
+                        parameters$nu_beta, parameters$rho_beta, "beta_0")
 
   #the first predictor's coefficient path is drawn where the single presidential-vote path has always been drawn, so the default design reproduces earlier output for a given seed
   coefficients <- parameters$coefficients
@@ -1471,7 +1484,7 @@
   predictor_paths <- list()
   predictor_paths[[predictors[[1]]]] <- .sim.predictor.path(
     dplyr::filter(coefficients, .data$predictor == predictors[[1]]),
-    T, parameters$rho)
+    T, parameters$rho_gamma)
 
   unit_path <- .sim.ar1(units, T, 0, unit_sd, parameters$rho,
                         "unit", parameters$p) |>
@@ -1483,7 +1496,7 @@
 
   group_paths <- lapply(groups, function(group) {
     .sim.ar1(unique(poststrat[[group]]), T, 0, parameters$nu_group,
-             parameters$rho, group) |>
+             parameters$rho_group, group) |>
       .center.sim.path(poststrat, group)
   })
 
@@ -1493,7 +1506,7 @@
   for (predictor_name in predictors[-1]) {
     predictor_paths[[predictor_name]] <- .sim.predictor.path(
       dplyr::filter(coefficients, .data$predictor == predictor_name),
-      T, parameters$rho)
+      T, parameters$rho_gamma)
   }
 
   model_poststrat <- .sim.center.predictors(poststrat, predictors,

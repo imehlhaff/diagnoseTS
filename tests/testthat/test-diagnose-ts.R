@@ -76,6 +76,11 @@ test_that("diagnoseTS returns all simulation dimensions", {
   expect_true(all(c("pi_bar", "rho", "nu_unit", "p", "lambda",
                     "sigma_unit", "cv_h", "T") %in%
                     names(result)))
+  expect_equal(names(result)[6:9], c("rho", "rho_beta", "rho_group",
+                                     "rho_gamma"))
+  persistence <- unlist(result[c("rho_beta", "rho_group", "rho_gamma")])
+  expect_true(all(is.finite(persistence)))
+  expect_true(all(abs(persistence) <= 0.99))
   expect_equal(result$T, 6)
   expect_equal(result$sample_sizes, stats::setNames(rep(250L, 6), 1:6))
 })
@@ -125,7 +130,11 @@ test_that("diagnoseTS returns bootstrap draws and percentile intervals", {
                                     resample = "unstratified", seed = 123))
 
   expect_equal(nrow(respondent_result$bootstrap$draws), 4)
-  expect_equal(nrow(respondent_result$bootstrap$summary), 11)
+  expect_equal(nrow(respondent_result$bootstrap$summary), 14)
+  expect_true(all(c("rho_beta", "rho_group", "rho_gamma") %in%
+                    respondent_result$bootstrap$summary$parameter))
+  expect_true(all(c("rho_beta", "rho_group", "rho_gamma") %in%
+                    names(respondent_result$bootstrap$draws)))
   expect_equal(utils::tail(respondent_result$bootstrap$summary$parameter, 2),
                c("gamma[predictor]", "nu_gamma[predictor]"))
   expect_true(all(c("estimate", "boot_mean", "bias", "se", "lower",
@@ -336,12 +345,20 @@ test_that("diagnoseTS bootstrap omits undefined diagnostics without groups", {
   data <- tidyr::crossing(year = 1:5, state = letters[1:4], respondent = 1:30) |>
     dplyr::mutate(y = stats::rbinom(dplyr::n(), 1, stats::plogis(-0.4 + 0.08*year)))
 
-  result <- suppressWarnings(
-    diagnoseTS(data, outcome = "y", time = "year", unit = "state",
-               bootstrap = TRUE, reps = 5, seed = 123)
+  #without groups or predictors, rho_group and rho_gamma are NA in every replicate, which must not count as failed replicates
+  messages <- warning_text(
+    result <- diagnoseTS(data, outcome = "y", time = "year", unit = "state",
+                         bootstrap = TRUE, reps = 5, seed = 123)
   )
 
-  expect_false("nu_group" %in% result$bootstrap$summary$parameter)
+  expect_false(any(grepl("bootstrap replicates failed", messages)))
+  expect_true(is.na(result$rho_group))
+  expect_true(is.na(result$rho_gamma))
+  expect_true(is.finite(result$rho_beta))
+  expect_true(all(is.na(result$bootstrap$draws$rho_gamma)))
+  expect_false(any(c("nu_group", "rho_group", "rho_gamma") %in%
+                     result$bootstrap$summary$parameter))
+  expect_true("rho_beta" %in% result$bootstrap$summary$parameter)
   expect_true(all(is.finite(result$bootstrap$summary$se)))
   expect_equal(result$bootstrap$summary$n_valid,
                rep(5L, nrow(result$bootstrap$summary)))
@@ -498,6 +515,81 @@ test_that("simulateTS echoes coefficient settings and simulates their paths", {
                "standardize")
 })
 
+test_that("simulateTS component persistences default to rho and reproduce earlier output", {
+  population <- tidyr::crossing(unit = c("a", "b", "c", "d"),
+                                group = c("one", "two")) |>
+    dplyr::mutate(count = c(60, 40, 50, 30, 70, 20, 45, 55),
+                  x = rep(c(-1, 0, 1, 3), each = 2))
+  simulate <- function(...) {
+    simulateTS(nu_gamma = 0.2, nu_group = 0.15, T = 4, sample_sizes = 50,
+               replicates = 1, population = population, groups = "group",
+               predictor = "x", seed = 11, ...)
+  }
+
+  default <- simulate()
+  explicit <- simulate(rho_beta = 0.5, rho_group = 0.5, rho_gamma = 0.5)
+  #reference values were generated with the package before rho_beta, rho_group, and rho_gamma were added
+  reference_truth <- c(0.638272396367356, 0.517104515598758, 0.575821322369126,
+                       0.537048241139396, 0.631419820356273, 0.574151633258196,
+                       0.569536085595905, 0.558384677213141, 0.477179043660016,
+                       0.426362400041839, 0.450368078146270, 0.419114877348559,
+                       0.398484970326176, 0.462829842903843, 0.337515014171763,
+                       0.470407964707749)
+  reference_y <- c(3, 3, 6, 2, 5, 0, 2, 4, 6, 3, 1, 3, 3, 1, 3, 3, 8, 0, 3, 1,
+                   2, 1, 3, 1, 6, 3, 7, 3, 4, 0, 2, 3)
+
+  expect_equal(default$data[[1]]$pop_truth$truth, reference_truth,
+               tolerance = 1e-12)
+  expect_equal(default$data[[1]]$sample$Y, reference_y)
+  expect_identical(default$data, explicit$data)
+  expect_equal(unlist(default$design[c("rho_dgp", "rho_beta", "rho_group",
+                                       "rho_gamma")]),
+               c(rho_dgp = 0.5, rho_beta = 0.5, rho_group = 0.5,
+                 rho_gamma = 0.5))
+  expect_equal(simulate(rho = 0.8)$design$rho_gamma, 0.8)
+})
+
+test_that("simulateTS applies each persistence only to its own paths", {
+  population <- tidyr::crossing(unit = c("a", "b", "c", "d"),
+                                group = c("one", "two")) |>
+    dplyr::mutate(count = 50, x = rep(c(-1, 0, 1, 3), each = 2))
+  simulate <- function(...) {
+    simulateTS(nu_gamma = 0.2, nu_group = 0.15, T = 6, sample_sizes = 50,
+               replicates = 1, population = population, groups = "group",
+               predictor = "x", seed = 12, ...)
+  }
+  latent <- function(simulation, name) {
+    dplyr::filter(simulation$data[[1]]$latent_par,
+                  .data$parameter == name,
+                  .data$component == "dynamic")$value
+  }
+
+  base <- simulate()
+  beta <- simulate(rho_beta = -0.6)
+  group <- simulate(rho_group = 0.95)
+  coefficient <- simulate(rho_gamma = 0.1)
+  #every AR(1) path draws the same number of random values whatever its persistence, so changing one persistence leaves the other paths unchanged
+  parameters <- c("beta_0", "unit", "group", "gamma")
+  changed <- function(simulation) {
+    vapply(parameters, function(parameter) {
+      !identical(latent(simulation, parameter), latent(base, parameter))
+    }, logical(1))
+  }
+
+  expect_equal(changed(beta), c(beta_0 = TRUE, unit = FALSE, group = FALSE,
+                                gamma = FALSE))
+  expect_equal(changed(group), c(beta_0 = FALSE, unit = FALSE, group = TRUE,
+                                 gamma = FALSE))
+  expect_equal(changed(coefficient), c(beta_0 = FALSE, unit = FALSE,
+                                       group = FALSE, gamma = TRUE))
+  expect_equal(beta$design$rho_beta, -0.6)
+  expect_equal(beta$design$rho_dgp, 0.5)
+  expect_error(simulate(rho_beta = 1), "rho_beta must be between -1 and 1")
+  expect_error(simulate(rho_group = -1.2, rho_gamma = 1),
+               "rho_group, rho_gamma must be between -1 and 1")
+  expect_error(simulate(rho_gamma = NA_real_), "Invalid parameters: rho_gamma")
+})
+
 test_that("simulateTS supports multiple and categorical predictors", {
   population <- tidyr::crossing(unit = c("a", "b", "c", "d"),
                                 group = c("one", "two")) |>
@@ -600,7 +692,7 @@ test_that("diagnoseTS recovers predictor coefficients from simulateTS data", {
   expect_equal(result$gamma, gamma, tolerance = 0.15)
   expect_equal(sum(result$gamma[-1]), 0)
   expect_true(all(is.finite(result$nu_gamma)))
-  expect_equal(names(result)[14:16], c("gamma", "nu_gamma", "sample_sizes"))
+  expect_equal(names(result)[17:19], c("gamma", "nu_gamma", "sample_sizes"))
   expect_length(plain$gamma, 0)
   expect_length(plain$nu_gamma, 0)
 })
